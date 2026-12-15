@@ -260,7 +260,8 @@ VALUES($cid,$p,$vt,$en,$d,$fp,$np,$pv,$iv,$o); SELECT last_insert_rowid();";
             for (var i = 1; i <= n; i++)
             {
                 var valor = i == n ? financiado - baseVal * (n - 1) : baseVal;
-                var venc = v.PrimeiraVencimento.Date.AddDays((i - 1) * Math.Max(1, v.IntervaloDias));
+                // Parcelas mensais: sempre no mesmo dia do 1º vencimento (AddMonths limita ao último dia do mês quando necessário).
+                var venc = v.PrimeiraVencimento.Date.AddMonths(i - 1);
                 using var cmd = c.CreateCommand();
                 cmd.Transaction = tx;
                 cmd.CommandText = "INSERT INTO parcelas(venda_id,numero,vencimento,valor) VALUES($v,$n,$d,$x)";
