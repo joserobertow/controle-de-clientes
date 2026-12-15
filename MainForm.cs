@@ -33,7 +33,6 @@ public class MainForm : Form
     private readonly ComboBox _comboFormaVenda = Cmb("Fiado", "Parcelado", "À vista", "Crediário");
     private readonly NumericUpDown _numParcelas = Num(120, 1);
     private readonly DateTimePicker _dtPrimeira = Dt();
-    private readonly NumericUpDown _numIntervalo = Num(365, 30);
     private readonly TextBox _txtObsVenda = new();
     private readonly DataGridView _gridVendas = NovoGrid();
     private List<Cliente> _clientesParaCombo = new();
@@ -346,7 +345,7 @@ public class MainForm : Form
     private TabPage MontarVendas()
     {
         var page = new TabPage("Vendas / Dívidas");
-        var top = Topo(350);
+        var top = Topo(320);
         AddRow(top, 0, "Cliente *:", _comboClienteVenda);
         AddRow(top, 1, "Produto ou serviço *:", _txtProduto);
         AddRow(top, 2, "Valor total (R$) *:", _numValorTotal);
@@ -355,8 +354,7 @@ public class MainForm : Form
         AddRow(top, 5, "Forma combinada:", _comboFormaVenda);
         AddRow(top, 6, "Nº de parcelas:", _numParcelas, 140);
         AddRow(top, 7, "1º vencimento:", _dtPrimeira);
-        AddRow(top, 8, "Intervalo entre parcelas (dias):", _numIntervalo, 140);
-        top.Controls.Add(new Label { Text = "Ex.: total R$ 5.000, entrada 0, 10 parcelas de 30 em 30 dias = R$ 500/mês.", Left = 185, Top = 318, AutoSize = true });
+        top.Controls.Add(new Label { Text = "Ex.: 1º vencimento em 15/12 — as próximas parcelas vencem todo dia 15.", Left = 185, Top = 285, AutoSize = true });
 
         var botoes = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, Padding = new Padding(8) };
         botoes.Controls.Add(Btn("Salvar venda e gerar parcelas", SalvarVenda));
@@ -411,7 +409,7 @@ public class MainForm : Form
             ValorTotal = _numValorTotal.Value, Entrada = _numEntrada.Value,
             DataVenda = _dtVenda.Value, FormaPagamento = _comboFormaVenda.Text,
             NumParcelas = (int)_numParcelas.Value, PrimeiraVencimento = _dtPrimeira.Value,
-            IntervaloDias = (int)_numIntervalo.Value, Observacao = _txtObsVenda.Text
+            Observacao = _txtObsVenda.Text
         });
         RefreshVendas(); RefreshClientes(); RefreshDashboard(); RefreshAvisos(); RefreshExcelMirror();
         MessageBox.Show($"Venda {id} salva e parcelas geradas.", "CrediFacil");
