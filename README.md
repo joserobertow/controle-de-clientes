@@ -66,7 +66,7 @@ Pré-requisitos (Windows 10/11):
 dotnet run --project CrediFacil.csproj
 
 # Publicar um executável único para distribuir
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
 ```
 
 Depois, execute `publish\ControleDeClientes.exe`.
