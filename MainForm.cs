@@ -73,7 +73,13 @@ public class MainForm : Form
     public MainForm(Database db)
     {
         _db = db;
-        Text = "Controle de Clientes — Fiado / Crediário";
+        Text = "Controle de Clientes";
+        try
+        {
+            using var iconeStream = typeof(MainForm).Assembly.GetManifestResourceStream("CrediFacil.app.ico");
+            if (iconeStream != null) Icon = new Icon(iconeStream);
+        }
+        catch { /* mantém o ícone padrão do executável */ }
         Width = 1220; Height = 780;
         MinimumSize = new Size(980, 620);
         _dtRelDe.Value = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
