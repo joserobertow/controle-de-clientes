@@ -15,10 +15,10 @@
 ## 3. Lançar uma venda a prazo
 
 1. Aba **Vendas / Dívidas** → selecione o **cliente**, informe **produto/serviço**, **valor total** e, se houver, a **entrada**.
-2. Informe o **nº de parcelas**, o **1º vencimento** e o **intervalo entre parcelas** (ex.: 30 dias).
+2. Informe o **nº de parcelas** e o **1º vencimento**. As parcelas seguintes vencem no mesmo dia todo mês (ex.: dia 15).
 3. Clique em **Salvar venda e gerar parcelas**. As parcelas e o saldo já aparecem na lista.
 
-Exemplo rápido: total R$ 1.200, entrada R$ 200, 5 parcelas de 30 em 30 dias → 5 parcelas de R$ 200.
+Exemplo rápido: total R$ 1.200, entrada R$ 200, 5 parcelas mensais → 5 parcelas de R$ 200, sempre no dia do 1º vencimento.
 
 ## 4. Registrar um pagamento
 
