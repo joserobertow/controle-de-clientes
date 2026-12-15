@@ -143,6 +143,7 @@ public class MainForm : Form
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
             SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
+            ColumnHeadersHeight = 24,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
         };
     }
@@ -158,6 +159,19 @@ public class MainForm : Form
     }
 
     private Panel Topo(int altura) => new() { Dock = DockStyle.Top, Height = altura, Padding = new Padding(8) };
+
+    private static Panel Secao(string titulo, DataGridView grid)
+    {
+        var p = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
+        grid.Dock = DockStyle.Fill;
+        p.Controls.Add(grid);
+        p.Controls.Add(new Label
+        {
+            Text = titulo, Dock = DockStyle.Top, Height = 24, AutoSize = false,
+            TextAlign = ContentAlignment.MiddleLeft
+        });
+        return p;
+    }
 
     private void RefreshExcelMirror()
     {
@@ -197,16 +211,18 @@ public class MainForm : Form
             box.Controls.Add(lbl);
             topo.Controls.Add(box);
         }
-        page.Controls.Add(topo);
-
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 560 };
-        split.Panel1.Controls.Add(new Label { Text = "Clientes inadimplentes (parcelas vencidas)", Dock = DockStyle.Top, AutoSize = true });
-        _gridInad.Dock = DockStyle.Fill; split.Panel1.Controls.Add(_gridInad);
-        split.Panel2.Controls.Add(new Label { Text = "Próximos vencimentos", Dock = DockStyle.Top, AutoSize = true });
-        _gridProx.Dock = DockStyle.Fill; split.Panel2.Controls.Add(_gridProx);
+        split.Panel1.Controls.Add(Secao("Clientes inadimplentes (parcelas vencidas)", _gridInad));
+        split.Panel2.Controls.Add(Secao("Próximos vencimentos", _gridProx));
+        split.HandleCreated += (_, _) => split.BeginInvoke(new Action(() =>
+        {
+            try { split.SplitterDistance = Math.Max(200, split.Width * 55 / 100); } catch { }
+        }));
+        var botoes = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, Padding = new Padding(8) };
+        botoes.Controls.Add(Btn("Atualizar dashboard", RefreshDashboard));
         page.Controls.Add(split);
-        page.Controls.Add(Btn("Atualizar dashboard", RefreshDashboard));
-        page.Controls[^1].Dock = DockStyle.Bottom;
+        page.Controls.Add(botoes);
+        page.Controls.Add(topo);
         return page;
     }
 
@@ -222,7 +238,7 @@ public class MainForm : Form
         var vencidas = pend.Where(p => p.Status.StartsWith("Vencida")).ToList();
         _gridInad.DataSource = vencidas
             .GroupBy(p => p.ClienteId)
-            .Select(g => new
+            .Select(g => new ClienteInadimplente
             {
                 Cliente = g.First().ClienteNome,
                 Telefone = g.First().Telefone,
@@ -330,7 +346,7 @@ public class MainForm : Form
     private TabPage MontarVendas()
     {
         var page = new TabPage("Vendas / Dívidas");
-        var top = Topo(320);
+        var top = Topo(350);
         AddRow(top, 0, "Cliente *:", _comboClienteVenda);
         AddRow(top, 1, "Produto ou serviço *:", _txtProduto);
         AddRow(top, 2, "Valor total (R$) *:", _numValorTotal);
@@ -340,7 +356,7 @@ public class MainForm : Form
         AddRow(top, 6, "Nº de parcelas:", _numParcelas, 140);
         AddRow(top, 7, "1º vencimento:", _dtPrimeira);
         AddRow(top, 8, "Intervalo entre parcelas (dias):", _numIntervalo, 140);
-        top.Controls.Add(new Label { Text = "Ex.: total R$ 5.000, entrada 0, 10 parcelas de 30 em 30 dias = R$ 500/mês.", Left = 185, Top = 308, AutoSize = true });
+        top.Controls.Add(new Label { Text = "Ex.: total R$ 5.000, entrada 0, 10 parcelas de 30 em 30 dias = R$ 500/mês.", Left = 185, Top = 318, AutoSize = true });
 
         var botoes = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, Padding = new Padding(8) };
         botoes.Controls.Add(Btn("Salvar venda e gerar parcelas", SalvarVenda));
@@ -542,13 +558,18 @@ public class MainForm : Form
 
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 180 };
         var split2 = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 560 };
-        split2.Panel1.Controls.Add(new Label { Text = "Clientes com saldo devedor", Dock = DockStyle.Top, AutoSize = true });
-        _gridRelSaldos.Dock = DockStyle.Fill; split2.Panel1.Controls.Add(_gridRelSaldos);
-        split2.Panel2.Controls.Add(new Label { Text = "Pagamentos recebidos no período", Dock = DockStyle.Top, AutoSize = true });
-        _gridRelPag.Dock = DockStyle.Fill; split2.Panel2.Controls.Add(_gridRelPag);
+        split2.Panel1.Controls.Add(Secao("Clientes com saldo devedor", _gridRelSaldos));
+        split2.Panel2.Controls.Add(Secao("Pagamentos recebidos no período", _gridRelPag));
         split.Panel1.Controls.Add(split2);
-        split.Panel2.Controls.Add(new Label { Text = "Histórico de avisos de WhatsApp no período", Dock = DockStyle.Top, AutoSize = true });
-        _gridRelAvisos.Dock = DockStyle.Fill; split.Panel2.Controls.Add(_gridRelAvisos);
+        split.Panel2.Controls.Add(Secao("Histórico de avisos de WhatsApp no período", _gridRelAvisos));
+        split2.HandleCreated += (_, _) => split2.BeginInvoke(new Action(() =>
+        {
+            try { split2.SplitterDistance = Math.Max(200, split2.Width * 50 / 100); } catch { }
+        }));
+        split.HandleCreated += (_, _) => split.BeginInvoke(new Action(() =>
+        {
+            try { split.SplitterDistance = Math.Max(150, split.Height * 45 / 100); } catch { }
+        }));
         page.Controls.Add(split);
         page.Controls.Add(top);
         return page;
