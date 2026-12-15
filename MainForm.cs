@@ -10,8 +10,8 @@ public class MainForm : Form
     private readonly Label _lblVencido = new();
     private readonly Label _lblProximos = new();
     private readonly Label _lblRecebidoMes = new();
-    private readonly DataGridView _gridInad = new();
-    private readonly DataGridView _gridProx = new();
+    private readonly DataGridView _gridInad = NovoGrid();
+    private readonly DataGridView _gridProx = NovoGrid();
 
     // Clientes
     private readonly TextBox _txtBuscaCliente = new();
@@ -21,7 +21,7 @@ public class MainForm : Form
     private readonly TextBox _txtCEndereco = new();
     private readonly TextBox _txtCEmail = new();
     private readonly TextBox _txtCObs = new();
-    private readonly DataGridView _gridClientes = new();
+    private readonly DataGridView _gridClientes = NovoGrid();
     private int _clienteSel;
 
     // Vendas
@@ -35,7 +35,7 @@ public class MainForm : Form
     private readonly DateTimePicker _dtPrimeira = Dt();
     private readonly NumericUpDown _numIntervalo = Num(365, 30);
     private readonly TextBox _txtObsVenda = new();
-    private readonly DataGridView _gridVendas = new();
+    private readonly DataGridView _gridVendas = NovoGrid();
     private List<Cliente> _clientesParaCombo = new();
 
     // Pagamentos
@@ -44,7 +44,7 @@ public class MainForm : Form
     private readonly NumericUpDown _numPagValor = Num(999999999m);
     private readonly ComboBox _comboPagForma = Cmb("Dinheiro", "Pix", "Cartão", "Boleto", "Outro");
     private readonly TextBox _txtPagObs = new();
-    private readonly DataGridView _gridPagamentos = new();
+    private readonly DataGridView _gridPagamentos = NovoGrid();
     private readonly DateTimePicker _dtPagDe = DtFiltro();
     private readonly DateTimePicker _dtPagAte = DtFiltro();
     private List<Venda> _vendasParaCombo = new();
@@ -54,14 +54,14 @@ public class MainForm : Form
     private readonly RadioButton _radTodos = new() { Text = "Todos pendentes", Checked = true };
     private readonly RadioButton _radVencidos = new() { Text = "Só vencidos" };
     private readonly RadioButton _radProximos = new() { Text = "Próximos do vencimento" };
-    private readonly DataGridView _gridAvisos = new();
+    private readonly DataGridView _gridAvisos = NovoGrid();
 
     // Relatórios
     private readonly DateTimePicker _dtRelDe = DtFiltro();
     private readonly DateTimePicker _dtRelAte = DtFiltro();
-    private readonly DataGridView _gridRelSaldos = new();
-    private readonly DataGridView _gridRelPag = new();
-    private readonly DataGridView _gridRelAvisos = new();
+    private readonly DataGridView _gridRelSaldos = NovoGrid();
+    private readonly DataGridView _gridRelPag = NovoGrid();
+    private readonly DataGridView _gridRelAvisos = NovoGrid();
 
     // Configurações
     private readonly TextBox _txtExcelPath = new();
@@ -246,16 +246,16 @@ public class MainForm : Form
     private TabPage MontarClientes()
     {
         var page = new TabPage("Clientes");
-        var top = Topo(250);
+        var top = Topo(285);
         AddRow(top, 0, "Buscar (nome/telefone/CPF):", _txtBuscaCliente, 420);
         _txtBuscaCliente.TextChanged += (_, _) => RefreshClientes();
         AddRow(top, 1, "Nome completo *:", _txtCNome);
         AddRow(top, 2, "CPF:", _txtCpf);
         AddRow(top, 3, "Telefone / WhatsApp *:", _txtCTelefone);
         AddRow(top, 4, "Endereço:", _txtCEndereco);
-        AddRow(top, 5, "E-mail / Observação:", _txtCEmail);
-        _txtCObs.Visible = false;
-        top.Controls.Add(new Label { Text = "Uso: preencha e clique em Salvar. Clique numa linha para editar.", Left = 10, Top = 215, AutoSize = true });
+        AddRow(top, 5, "E-mail:", _txtCEmail);
+        AddRow(top, 6, "Observação:", _txtCObs);
+        top.Controls.Add(new Label { Text = "Uso: preencha e clique em Salvar. Clique numa linha para editar.", Left = 10, Top = 250, AutoSize = true });
 
         var botoes = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, Padding = new Padding(8) };
         botoes.Controls.Add(Btn("Novo / Limpar", LimparCliente));
