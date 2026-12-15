@@ -1,0 +1,20 @@
+# Build .NET
+bin/
+obj/
+publish/
+*.user
+.vscode/
+.idea/
+
+# Banco local, backups e planilhas geradas - nunca versionar
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+backups/
+*.xlsx
+*.pdf
+
+# Sistema
+Thumbs.db
+.DS_Store
