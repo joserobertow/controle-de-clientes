@@ -72,6 +72,15 @@ public class Pagamento
     public string Observacao { get; set; } = "";
 }
 
+public class ClienteInadimplente
+{
+    public string Cliente { get; set; } = "";
+    public string Telefone { get; set; } = "";
+    public int ParcelasVencidas { get; set; }
+    public decimal ValorEmAtraso { get; set; }
+    public decimal SaldoTotalCliente { get; set; }
+}
+
 public class RegistroAviso
 {
     public int Id { get; set; }
