@@ -9,7 +9,7 @@ Aplicativo desktop para Windows 10/11 para pequenos comerciantes e autônomos co
 ## Funcionalidades
 
 - **Clientes:** nome, CPF (opcional), telefone/WhatsApp com DDD, endereço, e-mail, busca por nome/telefone/CPF e saldo devedor.
-- **Vendas/dívidas:** produto/serviço, valor total, entrada, data, forma combinada, nº de parcelas, 1º vencimento e intervalo entre parcelas. As parcelas são geradas automaticamente.
+- **Vendas/dívidas:** produto/serviço, valor total, entrada, data, forma combinada, nº de parcelas e 1º vencimento. As parcelas são mensais, sempre no mesmo dia do 1º vencimento, e são geradas automaticamente.
   - Exemplo: dívida de R$ 5.000,00 em 10 parcelas mensais de R$ 500,00.
 - **Pagamentos:** registro por venda (data, valor, forma), baixa automática das parcelas mais antigas (FIFO), suporte a pagamento parcial e recálculo de saldo a cada lançamento.
 - **Avisos internos:** dashboard com total a receber, total vencido, próximos vencimentos, recebido no mês, clientes inadimplentes e parcelas vencidas/atrasadas.
@@ -40,7 +40,7 @@ Aplicativo desktop para Windows 10/11 para pequenos comerciantes e autônomos co
 | Tabela | Campos principais |
 |---|---|
 | `clientes` | `id`, `nome`, `cpf`, `telefone`, `endereco`, `email`, `observacao`, `criado_em` |
-| `vendas` | `id`, `cliente_id`, `produto`, `valor_total`, `entrada`, `data_venda`, `forma_pagamento`, `num_parcelas`, `primeira_vencimento`, `intervalo_dias`, `observacao` |
+| `vendas` | `id`, `cliente_id`, `produto`, `valor_total`, `entrada`, `data_venda`, `forma_pagamento`, `num_parcelas`, `primeira_vencimento`, `observacao` |
 | `parcelas` | `id`, `venda_id`, `numero`, `vencimento`, `valor`, `valor_pago` |
 | `pagamentos` | `id`, `venda_id`, `cliente_id`, `data_pagamento`, `valor`, `forma`, `observacao` |
 | `pagamento_alocacoes` | `id`, `pagamento_id`, `parcela_id`, `valor` (baixa FIFO das parcelas) |
@@ -74,7 +74,7 @@ Depois, execute `publish\ControleDeClientes.exe`.
 ## Manual básico de uso
 
 1. **Clientes:** cadastre nome e WhatsApp (com DDD). Busque pela caixa de busca.
-2. **Vendas/Dívidas:** selecione o cliente, produto, valor total, entrada, nº de parcelas, 1º vencimento e intervalo → **Salvar venda e gerar parcelas**.
+2. **Vendas/Dívidas:** selecione o cliente, produto, valor total, entrada, nº de parcelas e 1º vencimento (as próximas vencem no mesmo dia todo mês) → **Salvar venda e gerar parcelas**.
 3. **Pagamentos:** escolha a venda com saldo, informe data/valor/forma → **Registrar pagamento**. O saldo e as parcelas são atualizados na hora.
 4. **Avisos/WhatsApp:** filtre vencidos/próximos, selecione a parcela e clique em **Abrir WhatsApp** — confira a mensagem e clique em Enviar no WhatsApp. Para pagamento recebido, use **Enviar confirmação** em Pagamentos.
 5. **Configurações:** ajuste a pasta do Excel (OneDrive), pasta de backup, dias de alerta e os textos das mensagens.
