@@ -19,11 +19,11 @@
 
 ## Regras de negócio
 
-1. **Parcelas:** ao salvar uma venda, `financiado = valor_total - entrada`. Se `financiado <= 0`, nenhuma parcela é gerada. Caso contrário, geram-se `num_parcelas` parcelas: as `n-1` primeiras com `round(financiado/n, 2)` e a última com o resíduo, para a soma bater exatamente. Vencimentos = 1º vencimento + `(i-1) × intervalo_dias`.
+1. **Parcelas:** ao salvar uma venda, `financiado = valor_total - entrada`. Se `financiado <= 0`, nenhuma parcela é gerada. Caso contrário, geram-se `num_parcelas` parcelas: as `n-1` primeiras com `round(financiado/n, 2)` e a última com o resíduo, para a soma bater exatamente. Vencimentos mensais: parcela `i` vence em `primeira_vencimento.AddMonths(i-1)` — sempre no mesmo dia do mês do 1º vencimento (limitado ao último dia do mês quando necessário, ex.: dia 31 → 28/02).
 2. **Pagamentos (FIFO):** um pagamento é alocado às parcelas pendentes mais antigas primeiro (`pagamento_alocacoes`), atualizando `parcelas.valor_pago`. Pagamento parcial deixa a parcela **parcialmente paga**; pagamento maior que o saldo da venda é recusado.
 3. **Saldo devedor (cliente ou venda):** `SUM(parcelas.valor - parcelas.valor_pago)` — sempre calculado.
 4. **Status derivado:** paga / vencida / vence hoje / próxima (dentro dos dias configurados) / aberta (+ sufixo parcial).
-5. **Exemplo:** R$ 5.000,00, entrada 0, 10× de 30 dias → parcelas de R$ 500,00. Pagamentos mensais de R$ 500,00 baixam uma parcela por mês; se pagar R$ 300,00, a parcela fica parcial e o saldo reduz R$ 300,00.
+5. **Exemplo:** R$ 5.000,00, entrada 0, 10 parcelas mensais → parcelas de R$ 500,00. Pagamentos mensais de R$ 500,00 baixam uma parcela por mês; se pagar R$ 300,00, a parcela fica parcial e o saldo reduz R$ 300,00.
 
 ## Sincronização com Excel/OneDrive
 
