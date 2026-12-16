@@ -16,7 +16,6 @@ public class MainForm : Form
     // Clientes
     private readonly TextBox _txtBuscaCliente = new();
     private readonly TextBox _txtCNome = new();
-    private readonly TextBox _txtCpf = new();
     private readonly TextBox _txtCTelefone = new();
     private readonly TextBox _txtCEndereco = new();
     private readonly TextBox _txtCEmail = new();
@@ -267,16 +266,15 @@ public class MainForm : Form
     private TabPage MontarClientes()
     {
         var page = new TabPage("Clientes");
-        var top = Topo(285);
-        AddRow(top, 0, "Buscar (nome/telefone/CPF):", _txtBuscaCliente, 420);
+        var top = Topo(250);
+        AddRow(top, 0, "Buscar (nome/telefone):", _txtBuscaCliente, 420);
         _txtBuscaCliente.TextChanged += (_, _) => RefreshClientes();
         AddRow(top, 1, "Nome completo *:", _txtCNome);
-        AddRow(top, 2, "CPF:", _txtCpf);
-        AddRow(top, 3, "Telefone / WhatsApp *:", _txtCTelefone);
-        AddRow(top, 4, "Endereço:", _txtCEndereco);
-        AddRow(top, 5, "E-mail:", _txtCEmail);
-        AddRow(top, 6, "Observação:", _txtCObs);
-        top.Controls.Add(new Label { Text = "Uso: preencha e clique em Salvar. Clique numa linha para editar.", Left = 10, Top = 250, AutoSize = true });
+        AddRow(top, 2, "Telefone / WhatsApp *:", _txtCTelefone);
+        AddRow(top, 3, "Endereço:", _txtCEndereco);
+        AddRow(top, 4, "E-mail:", _txtCEmail);
+        AddRow(top, 5, "Observação:", _txtCObs);
+        top.Controls.Add(new Label { Text = "Uso: preencha e clique em Salvar. Clique numa linha para editar.", Left = 10, Top = 215, AutoSize = true });
 
         var botoes = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, Padding = new Padding(8) };
         botoes.Controls.Add(Btn("Novo / Limpar", LimparCliente));
@@ -293,7 +291,7 @@ public class MainForm : Form
     private void RefreshClientes()
     {
         _gridClientes.DataSource = _db.ListClientes(_txtBuscaCliente.Text);
-        Esconder(_gridClientes, "Id", "Cpf", "Endereco", "Email", "Observacao");
+        Esconder(_gridClientes, "Id", "Endereco", "Email", "Observacao");
         Renomear(_gridClientes, ("Nome", "Nome"), ("Telefone", "WhatsApp"), ("SaldoDevedor", "Saldo devedor"));
         foreach (DataGridViewColumn c in _gridClientes.Columns)
             if (c.Name == "SaldoDevedor") c.DefaultCellStyle.Format = "\"R$\" #,##0.00";
@@ -316,14 +314,14 @@ public class MainForm : Form
         var cl = ClienteSelecionado();
         if (cl == null) return;
         _clienteSel = cl.Id;
-        _txtCNome.Text = cl.Nome; _txtCpf.Text = cl.Cpf; _txtCTelefone.Text = cl.Telefone;
+        _txtCNome.Text = cl.Nome; _txtCTelefone.Text = cl.Telefone;
         _txtCEndereco.Text = cl.Endereco; _txtCEmail.Text = cl.Email; _txtCObs.Text = cl.Observacao;
     }
 
     private void LimparCliente()
     {
         _clienteSel = 0;
-        _txtCNome.Clear(); _txtCpf.Clear(); _txtCTelefone.Clear(); _txtCEndereco.Clear(); _txtCEmail.Clear(); _txtCObs.Clear();
+        _txtCNome.Clear(); _txtCTelefone.Clear(); _txtCEndereco.Clear(); _txtCEmail.Clear(); _txtCObs.Clear();
     }
 
     private void SalvarCliente()
@@ -332,7 +330,7 @@ public class MainForm : Form
         if (string.IsNullOrWhiteSpace(_txtCTelefone.Text)) throw new ArgumentException("Informe o telefone/WhatsApp do cliente.");
         _clienteSel = _db.SaveCliente(new Cliente
         {
-            Id = _clienteSel, Nome = _txtCNome.Text, Cpf = _txtCpf.Text, Telefone = _txtCTelefone.Text,
+            Id = _clienteSel, Nome = _txtCNome.Text, Telefone = _txtCTelefone.Text,
             Endereco = _txtCEndereco.Text, Email = _txtCEmail.Text, Observacao = _txtCObs.Text
         });
         RefreshClientesCombo(); RefreshClientes(); RefreshDashboard(); RefreshExcelMirror();
@@ -582,7 +580,7 @@ public class MainForm : Form
     private void RefreshRelatorios()
     {
         _gridRelSaldos.DataSource = _db.ListClientes("").Where(c => c.SaldoDevedor > 0.001m).OrderByDescending(c => c.SaldoDevedor).ToList();
-        Esconder(_gridRelSaldos, "Id", "Cpf", "Endereco", "Email", "Observacao");
+        Esconder(_gridRelSaldos, "Id", "Endereco", "Email", "Observacao");
         _gridRelPag.DataSource = _db.ListPagamentos(_dtRelDe.Value.Date, _dtRelAte.Value.Date);
         Esconder(_gridRelPag, "Id", "ClienteId");
         _gridRelAvisos.DataSource = _db.ListAvisos(_dtRelDe.Value.Date, _dtRelAte.Value.Date);
