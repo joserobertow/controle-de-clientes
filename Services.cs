@@ -65,15 +65,15 @@ public static class ExcelMirror
 
         using var wb = new XLWorkbook();
         var wsC = wb.Worksheets.Add("Clientes");
-        wsC.Cell(1, 1).Value = "ID"; wsC.Cell(1, 2).Value = "Nome"; wsC.Cell(1, 3).Value = "CPF";
-        wsC.Cell(1, 4).Value = "TelefoneWhatsApp"; wsC.Cell(1, 5).Value = "Endereco";
-        wsC.Cell(1, 6).Value = "Email"; wsC.Cell(1, 7).Value = "SaldoDevedor";
+        wsC.Cell(1, 1).Value = "ID"; wsC.Cell(1, 2).Value = "Nome";
+        wsC.Cell(1, 3).Value = "TelefoneWhatsApp"; wsC.Cell(1, 4).Value = "Endereco";
+        wsC.Cell(1, 5).Value = "Email"; wsC.Cell(1, 6).Value = "SaldoDevedor";
         var row = 2;
         foreach (var cl in db.ListClientes(""))
         {
-            wsC.Cell(row, 1).Value = cl.Id; wsC.Cell(row, 2).Value = cl.Nome; wsC.Cell(row, 3).Value = cl.Cpf;
-            wsC.Cell(row, 4).Value = cl.Telefone; wsC.Cell(row, 5).Value = cl.Endereco;
-            wsC.Cell(row, 6).Value = cl.Email; wsC.Cell(row, 7).Value = (double)cl.SaldoDevedor;
+            wsC.Cell(row, 1).Value = cl.Id; wsC.Cell(row, 2).Value = cl.Nome;
+            wsC.Cell(row, 3).Value = cl.Telefone; wsC.Cell(row, 4).Value = cl.Endereco;
+            wsC.Cell(row, 5).Value = cl.Email; wsC.Cell(row, 6).Value = (double)cl.SaldoDevedor;
             row++;
         }
         wsC.Columns().AdjustToContents();
