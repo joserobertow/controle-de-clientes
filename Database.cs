@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS config (
   chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS clientes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  nome TEXT NOT NULL, cpf TEXT DEFAULT '', telefone TEXT NOT NULL,
+  nome TEXT NOT NULL, telefone TEXT NOT NULL,
   endereco TEXT DEFAULT '', email TEXT DEFAULT '', observacao TEXT DEFAULT '',
   criado_em TEXT NOT NULL DEFAULT (datetime('now','localtime')));
 CREATE TABLE IF NOT EXISTS vendas (
@@ -169,10 +169,10 @@ CREATE INDEX IF NOT EXISTS idx_pagamentos_data ON pagamentos(data_pagamento);
         using var c = Open();
         using var cmd = c.CreateCommand();
         cmd.CommandText = @"
-SELECT cl.id, cl.nome, cl.cpf, cl.telefone, cl.endereco, cl.email, cl.observacao,
+SELECT cl.id, cl.nome, cl.telefone, cl.endereco, cl.email, cl.observacao,
   COALESCE((SELECT SUM(p.valor - p.valor_pago) FROM parcelas p JOIN vendas v ON v.id=p.venda_id WHERE v.cliente_id=cl.id AND p.valor_pago < p.valor),0) AS saldo
 FROM clientes cl
-WHERE ($b='' OR cl.nome LIKE '%'||$b||'%' OR cl.telefone LIKE '%'||$b||'%' OR cl.cpf LIKE '%'||$b||'%')
+WHERE ($b='' OR cl.nome LIKE '%'||$b||'%' OR cl.telefone LIKE '%'||$b||'%')
 ORDER BY cl.nome";
         cmd.Parameters.AddWithValue("$b", busca.Trim());
         using var r = cmd.ExecuteReader();
@@ -180,9 +180,9 @@ ORDER BY cl.nome";
         {
             list.Add(new Cliente
             {
-                Id = r.GetInt32(0), Nome = r.GetString(1), Cpf = r.GetString(2),
-                Telefone = r.GetString(3), Endereco = r.GetString(4), Email = r.GetString(5),
-                Observacao = r.GetString(6), SaldoDevedor = Convert.ToDecimal(r.GetDouble(7))
+                Id = r.GetInt32(0), Nome = r.GetString(1),
+                Telefone = r.GetString(2), Endereco = r.GetString(3), Email = r.GetString(4),
+                Observacao = r.GetString(5), SaldoDevedor = Convert.ToDecimal(r.GetDouble(6))
             });
         }
         return list;
@@ -194,16 +194,16 @@ ORDER BY cl.nome";
         if (cl.Id <= 0)
         {
             using var cmd = c.CreateCommand();
-            cmd.CommandText = "INSERT INTO clientes(nome,cpf,telefone,endereco,email,observacao) VALUES($n,$cpf,$t,$e,$em,$o); SELECT last_insert_rowid();";
-            cmd.Parameters.AddWithValue("$n", cl.Nome.Trim()); cmd.Parameters.AddWithValue("$cpf", cl.Cpf.Trim());
+            cmd.CommandText = "INSERT INTO clientes(nome,telefone,endereco,email,observacao) VALUES($n,$t,$e,$em,$o); SELECT last_insert_rowid();";
+            cmd.Parameters.AddWithValue("$n", cl.Nome.Trim());
             cmd.Parameters.AddWithValue("$t", cl.Telefone.Trim()); cmd.Parameters.AddWithValue("$e", cl.Endereco.Trim());
             cmd.Parameters.AddWithValue("$em", cl.Email.Trim()); cmd.Parameters.AddWithValue("$o", cl.Observacao.Trim());
             return Convert.ToInt32(cmd.ExecuteScalar());
         }
-        Exec(c, "UPDATE clientes SET nome=$n,cpf=$cpf,telefone=$t,endereco=$e,email=$em,observacao=$o WHERE id=$id",
+        Exec(c, "UPDATE clientes SET nome=$n,telefone=$t,endereco=$e,email=$em,observacao=$o WHERE id=$id",
             cmd =>
             {
-                cmd.Parameters.AddWithValue("$n", cl.Nome.Trim()); cmd.Parameters.AddWithValue("$cpf", cl.Cpf.Trim());
+                cmd.Parameters.AddWithValue("$n", cl.Nome.Trim());
                 cmd.Parameters.AddWithValue("$t", cl.Telefone.Trim()); cmd.Parameters.AddWithValue("$e", cl.Endereco.Trim());
                 cmd.Parameters.AddWithValue("$em", cl.Email.Trim()); cmd.Parameters.AddWithValue("$o", cl.Observacao.Trim());
                 cmd.Parameters.AddWithValue("$id", cl.Id);
