@@ -9,6 +9,7 @@ public class Cliente
     public string Email { get; set; } = "";
     public string Observacao { get; set; } = "";
     public decimal SaldoDevedor { get; set; }
+    public string Status { get; set; } = "";
 }
 
 public class Venda
@@ -28,6 +29,7 @@ public class Venda
     public decimal ValorFinanciado => ValorTotal - Entrada;
     public decimal Saldo => ValorFinanciado - ValorPago;
     public decimal ValorPago { get; set; }
+    public int Progresso => ValorFinanciado <= 0 ? 100 : Math.Clamp((int)Math.Round(ValorPago * 100m / ValorFinanciado), 0, 100);
 }
 
 public class Parcela
@@ -57,6 +59,7 @@ public class ParcelaPendente
     public decimal SaldoParcela => Valor - ValorPago;
     public decimal SaldoCliente { get; set; }
     public string Status { get; set; } = "";
+    public bool Selecionado { get; set; }
 }
 
 public class Pagamento
@@ -69,6 +72,7 @@ public class Pagamento
     public decimal Valor { get; set; }
     public string Forma { get; set; } = "";
     public string Observacao { get; set; } = "";
+    public string Status { get; set; } = "";
 }
 
 public class ClienteInadimplente
