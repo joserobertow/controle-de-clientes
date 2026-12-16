@@ -118,6 +118,7 @@ CREATE INDEX IF NOT EXISTS idx_pagamentos_data ON pagamentos(data_pagamento);
         var excelDefault = !string.IsNullOrWhiteSpace(oneDrive)
             ? Path.Combine(oneDrive, "CrediFacil", "credifacil.xlsx")
             : Path.Combine(docs, "credifacil.xlsx");
+        SeedConfig("alertas_ativos", "1");
         SeedConfig("dias_alerta", "3");
         SeedConfig("valor_alerta_saldo", "1000");
         SeedConfig("caminho_excel", excelDefault);
@@ -160,7 +161,7 @@ CREATE INDEX IF NOT EXISTS idx_pagamentos_data ON pagamentos(data_pagamento);
             cmd => { cmd.Parameters.AddWithValue("$k", chave); cmd.Parameters.AddWithValue("$v", valor); });
     }
 
-    public int DiasAlerta => int.TryParse(GetConfig("dias_alerta", "3"), out var d) ? d : 3;
+    public int DiasAlerta => GetConfig("alertas_ativos", "1") == "0" ? 0 : int.TryParse(GetConfig("dias_alerta", "3"), out var d) ? d : 3;
 
     // ---------- Clientes ----------
     public List<Cliente> ListClientes(string busca = "")
@@ -175,16 +176,19 @@ FROM clientes cl
 WHERE ($b='' OR cl.nome LIKE '%'||$b||'%' OR cl.telefone LIKE '%'||$b||'%')
 ORDER BY cl.nome";
         cmd.Parameters.AddWithValue("$b", busca.Trim());
-        using var r = cmd.ExecuteReader();
-        while (r.Read())
+        using (var r = cmd.ExecuteReader())
         {
-            list.Add(new Cliente
+            while (r.Read())
             {
-                Id = r.GetInt32(0), Nome = r.GetString(1),
-                Telefone = r.GetString(2), Endereco = r.GetString(3), Email = r.GetString(4),
-                Observacao = r.GetString(5), SaldoDevedor = Convert.ToDecimal(r.GetDouble(6))
-            });
+                list.Add(new Cliente
+                {
+                    Id = r.GetInt32(0), Nome = r.GetString(1),
+                    Telefone = r.GetString(2), Endereco = r.GetString(3), Email = r.GetString(4),
+                    Observacao = r.GetString(5), SaldoDevedor = Convert.ToDecimal(r.GetDouble(6))
+                });
+            }
         }
+        foreach (var cl in list) cl.Status = StatusDoCliente(c, cl);
         return list;
     }
 
@@ -218,6 +222,26 @@ ORDER BY cl.nome";
             throw new InvalidOperationException("Este cliente tem vendas. Não é possível excluir; edite os dados dele.");
         Exec(c, "DELETE FROM registro_avisos WHERE cliente_id=$id; DELETE FROM clientes WHERE id=$id",
             cmd => cmd.Parameters.AddWithValue("$id", id));
+    }
+
+    private string StatusDoCliente(SqliteConnection c, Cliente cl)
+    {
+        if (cl.SaldoDevedor <= 0.001m) return "Quitado";
+        var hoje = DateTime.Today;
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = @"
+SELECT
+  (SELECT COUNT(*) FROM parcelas p JOIN vendas v ON v.id=p.venda_id WHERE v.cliente_id=$id AND p.valor_pago<p.valor AND p.vencimento<$hoje),
+  (SELECT MIN(p.vencimento) FROM parcelas p JOIN vendas v ON v.id=p.venda_id WHERE v.cliente_id=$id AND p.valor_pago<p.valor)";
+        cmd.Parameters.AddWithValue("$id", cl.Id);
+        cmd.Parameters.AddWithValue("$hoje", hoje.ToString("yyyy-MM-dd"));
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return "Em dia";
+        var vencidas = r.GetInt32(0);
+        if (vencidas > 0) return "Atrasado";
+        var proximo = r.IsDBNull(1) ? (DateTime?)null : DateTime.Parse(r.GetString(1));
+        if (proximo.HasValue && proximo.Value.Date <= hoje.AddDays(DiasAlerta)) return "Vence em breve";
+        return "Em dia";
     }
 
     public Cliente GetCliente(int id)
@@ -482,7 +506,8 @@ ORDER BY p.vencimento ASC, p.id ASC";
         using var c = Open();
         using var cmd = c.CreateCommand();
         cmd.CommandText = @"
-SELECT pg.id,pg.venda_id,pg.cliente_id,cl.nome,pg.data_pagamento,pg.valor,pg.forma,pg.observacao
+SELECT pg.id,pg.venda_id,pg.cliente_id,cl.nome,pg.data_pagamento,pg.valor,pg.forma,pg.observacao,
+  CASE WHEN EXISTS (SELECT 1 FROM registro_avisos ra WHERE ra.cliente_id=pg.cliente_id AND ra.tipo='confirmacao_pagamento' AND date(ra.criado_em)>=pg.data_pagamento) THEN 'Confirmado' ELSE 'Aviso pendente' END AS status
 FROM pagamentos pg JOIN clientes cl ON cl.id=pg.cliente_id
 WHERE pg.data_pagamento BETWEEN $de AND $at ORDER BY pg.data_pagamento DESC, pg.id DESC";
         cmd.Parameters.AddWithValue("$de", de.ToString("yyyy-MM-dd"));
@@ -494,7 +519,7 @@ WHERE pg.data_pagamento BETWEEN $de AND $at ORDER BY pg.data_pagamento DESC, pg.
             {
                 Id = r.GetInt32(0), VendaId = r.GetInt32(1), ClienteId = r.GetInt32(2), ClienteNome = r.GetString(3),
                 DataPagamento = DateTime.Parse(r.GetString(4)), Valor = Convert.ToDecimal(r.GetDouble(5)),
-                Forma = r.GetString(6), Observacao = r.GetString(7)
+                Forma = r.GetString(6), Observacao = r.GetString(7), Status = r.GetString(8)
             });
         }
         return list;
