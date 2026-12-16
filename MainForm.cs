@@ -81,10 +81,38 @@ public class MainForm : Form
         catch { /* mantém o ícone padrão do executável */ }
         Width = 1220; Height = 780;
         MinimumSize = new Size(980, 620);
+        BackColor = Color.FromArgb(242, 247, 243);
+        Font = new Font("Segoe UI", 9.5f);
         _dtRelDe.Value = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         _dtPagDe.Value = _dtRelDe.Value;
 
-        var tabs = new TabControl { Dock = DockStyle.Fill };
+        var tabs = new TabControl { Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed, ItemSize = new Size(168, 34) };
+        tabs.DrawItem += (_, e) =>
+        {
+            var pagina = tabs.TabPages[e.Index];
+            var selecionada = e.Index == tabs.SelectedIndex;
+            using var fundo = new SolidBrush(selecionada ? Color.FromArgb(22, 163, 74) : Color.FromArgb(220, 252, 231));
+            e.Graphics.FillRectangle(fundo, e.Bounds);
+            using var borda = new Pen(selecionada ? Color.FromArgb(20, 83, 45) : Color.FromArgb(134, 239, 172));
+            e.Graphics.DrawRectangle(borda, e.Bounds.X, e.Bounds.Y, e.Bounds.Width - 1, e.Bounds.Height - 1);
+            using var fonte = new Font("Segoe UI", 10f, selecionada ? FontStyle.Bold : FontStyle.Regular);
+            using var pincel = new SolidBrush(selecionada ? Color.White : Color.FromArgb(20, 83, 45));
+            var textoCompleto = pagina.Text ?? "";
+            var idxEspaco = textoCompleto.IndexOf(' ');
+            var icone = idxEspaco > 0 ? textoCompleto[..idxEspaco] : "";
+            var texto = idxEspaco > 0 ? textoCompleto[(idxEspaco + 1)..] : textoCompleto;
+            var formato = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
+            using var fonteIcone = new Font("Segoe UI Emoji", 10f);
+            var larguraIcone = string.IsNullOrEmpty(icone) ? 0 : e.Graphics.MeasureString(icone + " ", fonteIcone).Width;
+            var larguraTexto = e.Graphics.MeasureString(texto, fonte, 10000, formato).Width;
+            var larguraTotal = larguraIcone + larguraTexto;
+            var xInicial = e.Bounds.X + Math.Max(0, (e.Bounds.Width - larguraTotal) / 2);
+            var rectIcone = new RectangleF(xInicial, e.Bounds.Y, larguraIcone, e.Bounds.Height);
+            var rectTexto = new RectangleF(xInicial + larguraIcone, e.Bounds.Y, larguraTexto + 4, e.Bounds.Height);
+            if (!string.IsNullOrEmpty(icone))
+                e.Graphics.DrawString(icone, fonteIcone, pincel, rectIcone, formato);
+            e.Graphics.DrawString(texto, fonte, pincel, rectTexto, formato);
+        };
         tabs.TabPages.Add(MontarDashboard());
         tabs.TabPages.Add(MontarClientes());
         tabs.TabPages.Add(MontarVendas());
@@ -128,7 +156,24 @@ public class MainForm : Form
 
     private static Button Btn(string texto, Action acao)
     {
-        var b = new Button { Text = texto, AutoSize = true };
+        var icone = "";
+        var fundo = Color.White;
+        var frente = Color.FromArgb(20, 83, 45);
+        var borda = Color.FromArgb(22, 163, 74);
+        if (texto.Contains("Excluir")) { icone = "🗑️ "; fundo = Color.FromArgb(220, 38, 38); frente = Color.White; borda = Color.FromArgb(153, 27, 27); }
+        else if (texto.Contains("WhatsApp")) { icone = "📲 "; fundo = Color.FromArgb(22, 163, 74); frente = Color.White; }
+        else if (texto.Contains("Salvar") || texto.Contains("Registrar") || texto.Contains("Exportar")) { icone = texto.Contains("Registrar") ? "💵 " : texto.Contains("Exportar") ? "📤 " : "💾 "; fundo = Color.FromArgb(22, 163, 74); frente = Color.White; }
+        else if (texto.Contains("backup")) { icone = "🔒 "; fundo = Color.FromArgb(14, 116, 144); frente = Color.White; borda = Color.FromArgb(8, 47, 73); }
+        else if (texto.Contains("Atualizar") || texto.Contains("Regenerar")) icone = "🔄 ";
+        else if (texto.Contains("Novo")) icone = "➕ ";
+        else if (texto.Contains("Ir para")) icone = "➡️ ";
+        var b = new Button
+        {
+            Text = icone + texto, AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+            BackColor = fundo, ForeColor = frente, FlatStyle = FlatStyle.Flat, Margin = new Padding(4, 3, 4, 3)
+        };
+        b.FlatAppearance.BorderColor = borda;
+        b.FlatAppearance.BorderSize = 1;
         b.Click += (_, _) => { try { acao(); } catch (Exception ex) { MessageBox.Show(ex.Message, "Atenção", MessageBoxButtons.OK, MessageBoxIcon.Warning); } };
         return b;
     }
@@ -136,20 +181,31 @@ public class MainForm : Form
     private static void AddRow(Panel p, int linha, string rotulo, Control controle, int larguraControle = 320)
     {
         var y = 10 + linha * 34;
-        p.Controls.Add(new Label { Text = rotulo, Left = 10, Top = y + 3, Width = 170, AutoSize = true });
+        p.Controls.Add(new Label { Text = rotulo, Left = 10, Top = y + 3, Width = 170, AutoSize = true, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Color.FromArgb(20, 83, 45) });
         controle.Left = 185; controle.Top = y; controle.Width = larguraControle;
         p.Controls.Add(controle);
     }
 
     private static DataGridView NovoGrid()
     {
-        return new DataGridView
+        var g = new DataGridView
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
             SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
-            ColumnHeadersHeight = 24,
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
+            ColumnHeadersHeight = 26,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+            BackgroundColor = Color.White, GridColor = Color.FromArgb(209, 213, 219),
+            EnableHeadersVisualStyles = false, RowTemplate = { Height = 23 }
         };
+        g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(22, 163, 74);
+        g.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+        g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        g.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+        g.DefaultCellStyle.Font = new Font("Segoe UI", 9.5f);
+        g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(187, 247, 208);
+        g.DefaultCellStyle.SelectionForeColor = Color.Black;
+        g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(240, 253, 244);
+        return g;
     }
 
     private static void Esconder(DataGridView g, params string[] colunas)
@@ -162,7 +218,7 @@ public class MainForm : Form
         foreach (var (col, titulo) in mapa) if (g.Columns.Contains(col)) g.Columns[col].HeaderText = titulo;
     }
 
-    private Panel Topo(int altura) => new() { Dock = DockStyle.Top, Height = altura, Padding = new Padding(8) };
+    private Panel Topo(int altura) => new() { Dock = DockStyle.Top, Height = altura, Padding = new Padding(8), BackColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
 
     private static Panel Secao(string titulo, DataGridView grid)
     {
@@ -171,8 +227,9 @@ public class MainForm : Form
         p.Controls.Add(grid);
         p.Controls.Add(new Label
         {
-            Text = titulo, Dock = DockStyle.Top, Height = 24, AutoSize = false,
-            TextAlign = ContentAlignment.MiddleLeft
+            Text = titulo, Dock = DockStyle.Top, Height = 26, AutoSize = false,
+            TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.FromArgb(220, 252, 231),
+            ForeColor = Color.FromArgb(20, 83, 45), Font = new Font("Segoe UI", 10f, FontStyle.Bold), Padding = new Padding(6, 0, 0, 0)
         });
         return p;
     }
@@ -201,23 +258,30 @@ public class MainForm : Form
     // ---------- Dashboard ----------
     private TabPage MontarDashboard()
     {
-        var page = new TabPage("Dashboard");
+        var page = new TabPage("🏠 Dashboard");
         var topo = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 110, Padding = new Padding(10) };
+        var coresCards = new[]
+        {
+            Color.FromArgb(22, 163, 74), Color.FromArgb(220, 38, 38),
+            Color.FromArgb(217, 119, 6), Color.FromArgb(13, 148, 136)
+        };
+        var indiceCard = 0;
         foreach (var (lbl, titulo) in new[]
                  {
-                     (_lblReceber, "Total a receber"), (_lblVencido, "Total vencido"),
-                     (_lblProximos, "Próximos vencimentos"), (_lblRecebidoMes, "Recebido no mês")
+                     (_lblReceber, "💰 Total a receber"), (_lblVencido, "🚨 Total vencido"),
+                     (_lblProximos, "⏰ Próximos vencimentos"), (_lblRecebidoMes, "✅ Recebido no mês")
                  })
         {
-            var box = new Panel { Width = 250, Height = 80, BorderStyle = BorderStyle.FixedSingle };
-            box.Controls.Add(new Label { Text = titulo, Left = 10, Top = 8, AutoSize = true });
-            lbl.Left = 10; lbl.Top = 34; lbl.AutoSize = true; lbl.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
+            var cor = coresCards[indiceCard++];
+            var box = new Panel { Width = 250, Height = 80, BorderStyle = BorderStyle.FixedSingle, BackColor = cor, Margin = new Padding(4) };
+            box.Controls.Add(new Label { Text = titulo, Left = 10, Top = 8, AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI", 10f, FontStyle.Bold) });
+            lbl.Left = 10; lbl.Top = 34; lbl.AutoSize = true; lbl.Font = new Font("Segoe UI", 16f, FontStyle.Bold); lbl.ForeColor = Color.White;
             box.Controls.Add(lbl);
             topo.Controls.Add(box);
         }
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 560 };
-        split.Panel1.Controls.Add(Secao("Clientes inadimplentes (parcelas vencidas)", _gridInad));
-        split.Panel2.Controls.Add(Secao("Próximos vencimentos", _gridProx));
+        split.Panel1.Controls.Add(Secao("🚨 Clientes inadimplentes (parcelas vencidas)", _gridInad));
+        split.Panel2.Controls.Add(Secao("⏰ Próximos vencimentos", _gridProx));
         split.HandleCreated += (_, _) => split.BeginInvoke(new Action(() =>
         {
             try { split.SplitterDistance = Math.Max(200, split.Width * 55 / 100); } catch { }
@@ -265,7 +329,7 @@ public class MainForm : Form
     // ---------- Clientes ----------
     private TabPage MontarClientes()
     {
-        var page = new TabPage("Clientes");
+        var page = new TabPage("👥 Clientes");
         var top = Topo(250);
         AddRow(top, 0, "Buscar (nome/telefone):", _txtBuscaCliente, 420);
         _txtBuscaCliente.TextChanged += (_, _) => RefreshClientes();
@@ -348,7 +412,7 @@ public class MainForm : Form
     // ---------- Vendas ----------
     private TabPage MontarVendas()
     {
-        var page = new TabPage("Vendas / Dívidas");
+        var page = new TabPage("🧾 Vendas / Dívidas");
         var top = Topo(320);
         AddRow(top, 0, "Cliente *:", _comboClienteVenda);
         AddRow(top, 1, "Produto ou serviço *:", _txtProduto);
@@ -430,7 +494,7 @@ public class MainForm : Form
     // ---------- Pagamentos ----------
     private TabPage MontarPagamentos()
     {
-        var page = new TabPage("Pagamentos");
+        var page = new TabPage("💰 Pagamentos");
         var top = Topo(250);
         AddRow(top, 0, "Venda (com saldo):", _comboVendaPag, 520);
         AddRow(top, 1, "Data do pagamento:", _dtPagData);
@@ -489,7 +553,7 @@ public class MainForm : Form
     // ---------- Avisos / WhatsApp ----------
     private TabPage MontarAvisos()
     {
-        var page = new TabPage("Avisos / WhatsApp");
+        var page = new TabPage("💬 Avisos / WhatsApp");
         var top = Topo(110);
         top.Controls.Add(new Label { Text = "Filtrar parcelas pendentes:", Left = 10, Top = 10, AutoSize = true });
         _radTodos.Left = 10; _radTodos.Top = 35; top.Controls.Add(_radTodos);
@@ -546,7 +610,7 @@ public class MainForm : Form
     // ---------- Relatórios ----------
     private TabPage MontarRelatorios()
     {
-        var page = new TabPage("Relatórios");
+        var page = new TabPage("📊 Relatórios");
         var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 50, Padding = new Padding(8) };
         top.Controls.Add(new Label { Text = "Período:", AutoSize = true });
         top.Controls.Add(_dtRelDe); top.Controls.Add(new Label { Text = "até", AutoSize = true }); top.Controls.Add(_dtRelAte);
@@ -560,10 +624,10 @@ public class MainForm : Form
 
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 180 };
         var split2 = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 560 };
-        split2.Panel1.Controls.Add(Secao("Clientes com saldo devedor", _gridRelSaldos));
-        split2.Panel2.Controls.Add(Secao("Pagamentos recebidos no período", _gridRelPag));
+        split2.Panel1.Controls.Add(Secao("👥 Clientes com saldo devedor", _gridRelSaldos));
+        split2.Panel2.Controls.Add(Secao("💵 Pagamentos recebidos no período", _gridRelPag));
         split.Panel1.Controls.Add(split2);
-        split.Panel2.Controls.Add(Secao("Histórico de avisos de WhatsApp no período", _gridRelAvisos));
+        split.Panel2.Controls.Add(Secao("💬 Histórico de avisos de WhatsApp no período", _gridRelAvisos));
         split2.HandleCreated += (_, _) => split2.BeginInvoke(new Action(() =>
         {
             try { split2.SplitterDistance = Math.Max(200, split2.Width * 50 / 100); } catch { }
@@ -601,7 +665,7 @@ public class MainForm : Form
     // ---------- Configurações ----------
     private TabPage MontarConfig()
     {
-        var page = new TabPage("Configurações");
+        var page = new TabPage("⚙️ Configurações");
         var top = Topo(210);
         AddRow(top, 0, "Planilha Excel (OneDrive):", _txtExcelPath, 520);
         AddRow(top, 1, "Pasta de backup:", _txtBackupPath, 520);
