@@ -24,7 +24,7 @@ public static class WhatsAppHelper
     public static string MontarMensagem(string template, ParcelaPendente p)
     {
         return template
-            .Replace("{nome}", p.ClienteNome)
+            .Replace("{nome}", (p.ClienteNome ?? "").Split(' ')[0])
             .Replace("{produto}", p.Produto)
             .Replace("{numero}", p.Numero.ToString())
             .Replace("{valorParcela}", p.Valor.ToString("N2"))
