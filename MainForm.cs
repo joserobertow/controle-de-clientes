@@ -121,8 +121,18 @@ public class MainForm : Form
 
         var sidebar = new Panel { Dock = DockStyle.Left, Width = 218, BackColor = Color.FromArgb(11, 43, 33) };
         var cabecalhoSidebar = new Panel { Dock = DockStyle.Top, Height = 78, BackColor = Color.FromArgb(8, 35, 27) };
-        cabecalhoSidebar.Controls.Add(new Label { Text = "💲 CrediFácil", Left = 16, Top = 12, AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI", 17f, FontStyle.Bold) });
-        cabecalhoSidebar.Controls.Add(new Label { Text = "Controle de clientes", Left = 18, Top = 46, AutoSize = true, ForeColor = Color.FromArgb(167, 196, 181), Font = new Font("Segoe UI", 9f) });
+        try
+        {
+            using var iconeSidebarStream = typeof(MainForm).Assembly.GetManifestResourceStream("CrediFacil.app.ico");
+            if (iconeSidebarStream != null)
+            {
+                using var iconeSidebar = new Icon(iconeSidebarStream);
+                cabecalhoSidebar.Controls.Add(new PictureBox { Image = iconeSidebar.ToBitmap(), Left = 14, Top = 16, Width = 44, Height = 44, SizeMode = PictureBoxSizeMode.StretchImage });
+            }
+        }
+        catch { /* mantém só o texto no cabeçalho da sidebar */ }
+        cabecalhoSidebar.Controls.Add(new Label { Text = "CrediFácil", Left = 66, Top = 14, AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI", 17f, FontStyle.Bold) });
+        cabecalhoSidebar.Controls.Add(new Label { Text = "Controle de clientes", Left = 68, Top = 44, AutoSize = true, ForeColor = Color.FromArgb(167, 196, 181), Font = new Font("Segoe UI", 9f) });
         var nav = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 360, Padding = new Padding(10, 12, 10, 10) };
         string[] itensNav = { "🏠 Dashboard", "👥 Clientes", "🧾 Vendas / Dívidas", "💰 Pagamentos", "💬 Avisos / WhatsApp", "📊 Relatórios", "⚙️ Configurações" };
         for (var i = 0; i < itensNav.Length; i++)
