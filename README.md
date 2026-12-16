@@ -8,7 +8,7 @@ Aplicativo desktop para Windows 10/11 para pequenos comerciantes e autônomos co
 
 ## Funcionalidades
 
-- **Clientes:** nome, CPF (opcional), telefone/WhatsApp com DDD, endereço, e-mail, busca por nome/telefone/CPF e saldo devedor.
+- **Clientes:** nome, telefone/WhatsApp com DDD, endereço, e-mail, busca por nome/telefone e saldo devedor.
 - **Vendas/dívidas:** produto/serviço, valor total, entrada, data, forma combinada, nº de parcelas e 1º vencimento. As parcelas são mensais, sempre no mesmo dia do 1º vencimento, e são geradas automaticamente.
   - Exemplo: dívida de R$ 5.000,00 em 10 parcelas mensais de R$ 500,00.
 - **Pagamentos:** registro por venda (data, valor, forma), baixa automática das parcelas mais antigas (FIFO), suporte a pagamento parcial e recálculo de saldo a cada lançamento.
@@ -39,7 +39,7 @@ Aplicativo desktop para Windows 10/11 para pequenos comerciantes e autônomos co
 
 | Tabela | Campos principais |
 |---|---|
-| `clientes` | `id`, `nome`, `cpf`, `telefone`, `endereco`, `email`, `observacao`, `criado_em` |
+| `clientes` | `id`, `nome`, `telefone`, `endereco`, `email`, `observacao`, `criado_em` |
 | `vendas` | `id`, `cliente_id`, `produto`, `valor_total`, `entrada`, `data_venda`, `forma_pagamento`, `num_parcelas`, `primeira_vencimento`, `observacao` |
 | `parcelas` | `id`, `venda_id`, `numero`, `vencimento`, `valor`, `valor_pago` |
 | `pagamentos` | `id`, `venda_id`, `cliente_id`, `data_pagamento`, `valor`, `forma`, `observacao` |
