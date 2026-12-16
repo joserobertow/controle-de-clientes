@@ -8,9 +8,9 @@
 
 ## 2. Cadastrar um cliente
 
-1. Aba **Clientes** → preencha **Nome** e **Telefone/WhatsApp com DDD** (CPF, endereço e e-mail são opcionais).
+1. Aba **Clientes** → preencha **Nome** e **Telefone/WhatsApp com DDD** (endereço e e-mail são opcionais).
 2. Clique em **Salvar cliente**.
-3. Para achar depois, use a caixa **Buscar** (nome, telefone ou CPF). Clique numa linha para editar os dados dela.
+3. Para achar depois, use a caixa **Buscar** (nome ou telefone). Clique numa linha para editar os dados dela.
 
 ## 3. Lançar uma venda a prazo
 
