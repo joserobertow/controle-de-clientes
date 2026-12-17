@@ -5,10 +5,12 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
-    <AssemblyName>ControleDeClientes</AssemblyName>
-    <Version>1.0.8</Version>
-    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AssemblyName>ControleDeVendas</AssemblyName>
     <RootNamespace>CrediFacil</RootNamespace>
+    <AssemblyTitle>Controle de Vendas</AssemblyTitle>
+    <Product>Controle de Vendas</Product>
+    <Version>1.0.9</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
