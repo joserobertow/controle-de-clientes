@@ -1,16 +1,28 @@
 using System.Diagnostics;
+using System.Globalization;
 using ClosedXML.Excel;
 
 namespace CrediFacil;
 
 public static class WhatsAppHelper
 {
+    private static readonly CultureInfo CulturaBr = new("pt-BR");
+
     public static string NormalizePhone(string phone)
     {
         var digits = new string((phone ?? "").Where(char.IsDigit).ToArray());
         if (digits.StartsWith("55") && (digits.Length == 12 || digits.Length == 13)) return digits;
         if (digits.Length == 10 || digits.Length == 11) return "55" + digits;
         return digits; // já formatado por quem chamou
+    }
+
+    /// <summary>Telefone válido para wa.me: DDD + número (10 ou 11 dígitos, com ou sem o prefixo 55).</summary>
+    public static bool TelefoneValido(string phone)
+    {
+        var digits = new string((phone ?? "").Where(char.IsDigit).ToArray());
+        if (digits.Length == 0) return false;
+        if (digits.StartsWith("55") && (digits.Length == 12 || digits.Length == 13)) digits = digits[2..];
+        return digits.Length == 10 || digits.Length == 11;
     }
 
     public static string TipoTemplatePara(ParcelaPendente p)
@@ -27,27 +39,32 @@ public static class WhatsAppHelper
             .Replace("{nome}", (p.ClienteNome ?? "").Split(' ')[0])
             .Replace("{produto}", p.Produto)
             .Replace("{numero}", p.Numero.ToString())
-            .Replace("{valorParcela}", p.Valor.ToString("N2"))
-            .Replace("{valorParcelaSaldo}", p.SaldoParcela.ToString("N2"))
-            .Replace("{vencimento}", p.Vencimento.ToString("dd/MM/yyyy"))
-            .Replace("{saldo}", p.SaldoCliente.ToString("N2"));
+            .Replace("{valorParcela}", p.Valor.ToString("N2", CulturaBr))
+            .Replace("{valorParcelaSaldo}", p.SaldoParcela.ToString("N2", CulturaBr))
+            .Replace("{vencimento}", p.Vencimento.ToString("dd/MM/yyyy", CulturaBr))
+            .Replace("{saldo}", p.SaldoCliente.ToString("N2", CulturaBr));
     }
 
     public static string MontarConfirmacao(string template, Cliente cliente, Venda venda, Pagamento pag)
     {
         return template
-            .Replace("{nome}", cliente.Nome)
+            .Replace("{nome}", (cliente.Nome ?? "").Split(' ')[0])
             .Replace("{produto}", venda.Produto)
-            .Replace("{valorPagamento}", pag.Valor.ToString("N2"))
-            .Replace("{dataPagamento}", pag.DataPagamento.ToString("dd/MM/yyyy"))
-            .Replace("{saldo}", cliente.SaldoDevedor.ToString("N2"));
+            .Replace("{valorPagamento}", pag.Valor.ToString("N2", CulturaBr))
+            .Replace("{dataPagamento}", pag.DataPagamento.ToString("dd/MM/yyyy", CulturaBr))
+            .Replace("{saldo}", cliente.SaldoDevedor.ToString("N2", CulturaBr));
     }
 
-    public static string Url(Cliente cliente, string mensagem) =>
-        $"https://wa.me/{NormalizePhone(cliente.Telefone)}?text={Uri.EscapeDataString(mensagem)}";
+    public static string Url(Cliente cliente, string mensagem) => MontarUrl(cliente.Nome, cliente.Telefone, mensagem);
 
-    public static string Url(ParcelaPendente p, string mensagem) =>
-        $"https://wa.me/{NormalizePhone(p.Telefone)}?text={Uri.EscapeDataString(mensagem)}";
+    public static string Url(ParcelaPendente p, string mensagem) => MontarUrl(p.ClienteNome, p.Telefone, mensagem);
+
+    private static string MontarUrl(string nome, string telefone, string mensagem)
+    {
+        if (!TelefoneValido(telefone))
+            throw new ArgumentException($"O telefone/WhatsApp de {nome} está incompleto. Corrija o cadastro (DDD + número) para abrir o WhatsApp.");
+        return $"https://wa.me/{NormalizePhone(telefone)}?text={Uri.EscapeDataString(mensagem)}";
+    }
 
     public static void Abrir(string url)
     {
