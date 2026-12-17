@@ -28,9 +28,20 @@ public class Database
 
     private SqliteConnection Open()
     {
-        var c = new SqliteConnection($"Data Source={_path};Foreign Keys=True");
+        // Pooling=False garante que o arquivo seja liberado ao fechar cada conexão (necessário para restaurar backup).
+        var c = new SqliteConnection($"Data Source={_path};Foreign Keys=True;Default Timeout=5;Pooling=False");
         c.Open();
         return c;
+    }
+
+    private static bool ColunaExiste(SqliteConnection c, string tabela, string coluna)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"PRAGMA table_info({tabela})";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            if (string.Equals(r.GetString(1), coluna, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     private static void Exec(SqliteConnection c, string sql, Action<SqliteCommand> bind = null)
@@ -52,6 +63,7 @@ public class Database
     public void Initialize()
     {
         using var c = Open();
+        Exec(c, "PRAGMA journal_mode=WAL");
         using var tx = c.BeginTransaction();
         var schema = @"
 CREATE TABLE IF NOT EXISTS config (
@@ -68,6 +80,7 @@ CREATE TABLE IF NOT EXISTS vendas (
   data_venda TEXT NOT NULL, forma_pagamento TEXT NOT NULL DEFAULT 'Fiado',
   num_parcelas INTEGER NOT NULL DEFAULT 1, primeira_vencimento TEXT NOT NULL,
   intervalo_dias INTEGER NOT NULL DEFAULT 30, observacao TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'Ativa',
   criado_em TEXT NOT NULL DEFAULT (datetime('now','localtime')));
 CREATE TABLE IF NOT EXISTS parcelas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -80,6 +93,7 @@ CREATE TABLE IF NOT EXISTS pagamentos (
   cliente_id INTEGER NOT NULL REFERENCES clientes(id),
   data_pagamento TEXT NOT NULL, valor REAL NOT NULL,
   forma TEXT NOT NULL DEFAULT 'Dinheiro', observacao TEXT DEFAULT '',
+  confirmado_em TEXT,
   criado_em TEXT NOT NULL DEFAULT (datetime('now','localtime')));
 CREATE TABLE IF NOT EXISTS pagamento_alocacoes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,6 +117,22 @@ CREATE INDEX IF NOT EXISTS idx_pagamentos_data ON pagamentos(data_pagamento);
             var s = stmt.Trim();
             if (s.Length == 0) continue;
             Exec(c, s);
+        }
+
+        // Migrações para bancos criados em versões anteriores.
+        if (!ColunaExiste(c, "vendas", "status"))
+            Exec(c, "ALTER TABLE vendas ADD COLUMN status TEXT NOT NULL DEFAULT 'Ativa'");
+        if (!ColunaExiste(c, "pagamentos", "confirmado_em"))
+        {
+            Exec(c, "ALTER TABLE pagamentos ADD COLUMN confirmado_em TEXT");
+            // Converte o status que antes era deduzido do histórico de avisos (melhor esforço).
+            Exec(c, @"
+UPDATE pagamentos SET confirmado_em = (
+    SELECT MIN(ra.criado_em) FROM registro_avisos ra
+    WHERE ra.cliente_id = pagamentos.cliente_id
+      AND ra.tipo = 'confirmacao_pagamento'
+      AND date(ra.criado_em) >= pagamentos.data_pagamento
+) WHERE confirmado_em IS NULL");
         }
 
         void SeedConfig(string k, string v)
@@ -171,7 +201,7 @@ CREATE INDEX IF NOT EXISTS idx_pagamentos_data ON pagamentos(data_pagamento);
         using var cmd = c.CreateCommand();
         cmd.CommandText = @"
 SELECT cl.id, cl.nome, cl.telefone, cl.endereco, cl.email, cl.observacao,
-  COALESCE((SELECT SUM(p.valor - p.valor_pago) FROM parcelas p JOIN vendas v ON v.id=p.venda_id WHERE v.cliente_id=cl.id AND p.valor_pago < p.valor),0) AS saldo
+  COALESCE((SELECT SUM(p.valor - p.valor_pago) FROM parcelas p JOIN vendas v ON v.id=p.venda_id WHERE v.cliente_id=cl.id AND v.status <> 'Cancelada' AND p.valor_pago < p.valor),0) AS saldo
 FROM clientes cl
 WHERE ($b='' OR cl.nome LIKE '%'||$b||'%' OR cl.telefone LIKE '%'||$b||'%')
 ORDER BY cl.nome";
@@ -231,8 +261,8 @@ ORDER BY cl.nome";
         using var cmd = c.CreateCommand();
         cmd.CommandText = @"
 SELECT
-  (SELECT COUNT(*) FROM parcelas p JOIN vendas v ON v.id=p.venda_id WHERE v.cliente_id=$id AND p.valor_pago<p.valor AND p.vencimento<$hoje),
-  (SELECT MIN(p.vencimento) FROM parcelas p JOIN vendas v ON v.id=p.venda_id WHERE v.cliente_id=$id AND p.valor_pago<p.valor)";
+  (SELECT COUNT(*) FROM parcelas p JOIN vendas v ON v.id=p.venda_id WHERE v.cliente_id=$id AND v.status <> 'Cancelada' AND p.valor_pago<p.valor AND p.vencimento<$hoje),
+  (SELECT MIN(p.vencimento) FROM parcelas p JOIN vendas v ON v.id=p.venda_id WHERE v.cliente_id=$id AND v.status <> 'Cancelada' AND p.valor_pago<p.valor)";
         cmd.Parameters.AddWithValue("$id", cl.Id);
         cmd.Parameters.AddWithValue("$hoje", hoje.ToString("yyyy-MM-dd"));
         using var r = cmd.ExecuteReader();
@@ -250,52 +280,149 @@ SELECT
     }
 
     // ---------- Vendas / Parcelas ----------
-    public int SaveVenda(Venda v)
+    private static void ValidarVenda(Venda v)
     {
+        if (v.ClienteId <= 0) throw new ArgumentException("Selecione o cliente da venda.");
+        if (string.IsNullOrWhiteSpace(v.Produto)) throw new ArgumentException("Informe o produto ou serviço vendido.");
         if (v.ValorTotal <= 0) throw new ArgumentException("Informe um valor total maior que zero.");
         if (v.Entrada < 0 || v.Entrada > v.ValorTotal) throw new ArgumentException("A entrada não pode ser maior que o valor total.");
+        if (v.NumParcelas < 1) throw new ArgumentException("Informe pelo menos 1 parcela.");
+    }
+
+    private static void InserirParcelas(SqliteConnection c, SqliteTransaction tx, long vendaId, decimal financiado, int n, DateTime primeiraVencimento)
+    {
+        if (n <= 0) return;
+        var baseVal = Math.Round(financiado / n, 2);
+        for (var i = 1; i <= n; i++)
+        {
+            var valor = i == n ? financiado - baseVal * (n - 1) : baseVal;
+            // Parcelas mensais: sempre no mesmo dia do 1º vencimento (AddMonths limita ao último dia do mês quando necessário).
+            var venc = primeiraVencimento.Date.AddMonths(i - 1);
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO parcelas(venda_id,numero,vencimento,valor) VALUES($v,$n,$d,$x)";
+            cmd.Parameters.AddWithValue("$v", vendaId); cmd.Parameters.AddWithValue("$n", i);
+            cmd.Parameters.AddWithValue("$d", venc.ToString("yyyy-MM-dd")); cmd.Parameters.AddWithValue("$x", (double)valor);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public int SaveVenda(Venda v)
+    {
+        if (v.Id > 0) throw new ArgumentException("Para alterar uma venda existente use AtualizarVenda.");
+        ValidarVenda(v);
         var financiado = v.ValorTotal - v.Entrada;
         var n = financiado <= 0 ? 0 : Math.Max(1, v.NumParcelas);
         using var c = Open();
         using var tx = c.BeginTransaction();
-        long vendaId;
-        if (v.Id <= 0)
+        using (var checa = c.CreateCommand())
         {
-            using var cmd = c.CreateCommand();
+            checa.Transaction = tx;
+            checa.CommandText = "SELECT COUNT(*) FROM clientes WHERE id=$id";
+            checa.Parameters.AddWithValue("$id", v.ClienteId);
+            if (Convert.ToInt64(checa.ExecuteScalar()) == 0) throw new ArgumentException("Cliente não encontrado. Cadastre o cliente antes de lançar a venda.");
+        }
+        long vendaId;
+        using (var cmd = c.CreateCommand())
+        {
             cmd.Transaction = tx;
-            cmd.CommandText = @"INSERT INTO vendas(cliente_id,produto,valor_total,entrada,data_venda,forma_pagamento,num_parcelas,primeira_vencimento,intervalo_dias,observacao)
-VALUES($cid,$p,$vt,$en,$d,$fp,$np,$pv,$iv,$o); SELECT last_insert_rowid();";
+            cmd.CommandText = @"INSERT INTO vendas(cliente_id,produto,valor_total,entrada,data_venda,forma_pagamento,num_parcelas,primeira_vencimento,intervalo_dias,observacao,status)
+VALUES($cid,$p,$vt,$en,$d,$fp,$np,$pv,$iv,$o,'Ativa'); SELECT last_insert_rowid();";
             cmd.Parameters.AddWithValue("$cid", v.ClienteId); cmd.Parameters.AddWithValue("$p", v.Produto.Trim());
             cmd.Parameters.AddWithValue("$vt", (double)v.ValorTotal); cmd.Parameters.AddWithValue("$en", (double)v.Entrada);
             cmd.Parameters.AddWithValue("$d", v.DataVenda.ToString("yyyy-MM-dd")); cmd.Parameters.AddWithValue("$fp", v.FormaPagamento);
             cmd.Parameters.AddWithValue("$np", n); cmd.Parameters.AddWithValue("$pv", v.PrimeiraVencimento.ToString("yyyy-MM-dd"));
-            cmd.Parameters.AddWithValue("$iv", Math.Max(1, v.IntervaloDias)); cmd.Parameters.AddWithValue("$o", v.Observacao.Trim());
+            cmd.Parameters.AddWithValue("$iv", Math.Max(1, v.IntervaloDias)); cmd.Parameters.AddWithValue("$o", (v.Observacao ?? "").Trim());
             vendaId = Convert.ToInt64(cmd.ExecuteScalar());
         }
-        else
-        {
-            vendaId = v.Id;
-            throw new InvalidOperationException("Edição de venda com parcelas já geradas não é suportada no MVP: exclua e lance novamente para evitar divergência de parcelas/pagamentos.");
-        }
-
-        if (n > 0)
-        {
-            var baseVal = Math.Round(financiado / n, 2);
-            for (var i = 1; i <= n; i++)
-            {
-                var valor = i == n ? financiado - baseVal * (n - 1) : baseVal;
-                // Parcelas mensais: sempre no mesmo dia do 1º vencimento (AddMonths limita ao último dia do mês quando necessário).
-                var venc = v.PrimeiraVencimento.Date.AddMonths(i - 1);
-                using var cmd = c.CreateCommand();
-                cmd.Transaction = tx;
-                cmd.CommandText = "INSERT INTO parcelas(venda_id,numero,vencimento,valor) VALUES($v,$n,$d,$x)";
-                cmd.Parameters.AddWithValue("$v", vendaId); cmd.Parameters.AddWithValue("$n", i);
-                cmd.Parameters.AddWithValue("$d", venc.ToString("yyyy-MM-dd")); cmd.Parameters.AddWithValue("$x", (double)valor);
-                cmd.ExecuteNonQuery();
-            }
-        }
+        InserirParcelas(c, tx, vendaId, financiado, n, v.PrimeiraVencimento);
         tx.Commit();
         return (int)vendaId;
+    }
+
+    /// <summary>Edita uma venda que ainda não tem pagamentos e regenera as parcelas.</summary>
+    public void AtualizarVenda(Venda v)
+    {
+        if (v.Id <= 0) throw new ArgumentException("Venda inválida.");
+        ValidarVenda(v);
+        var financiado = v.ValorTotal - v.Entrada;
+        var n = financiado <= 0 ? 0 : Math.Max(1, v.NumParcelas);
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "SELECT status FROM vendas WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", v.Id);
+            var status = cmd.ExecuteScalar()?.ToString();
+            if (status == null) throw new InvalidOperationException("Venda não encontrada.");
+            if (string.Equals(status, "Cancelada", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Venda cancelada não pode ser editada. Lance uma nova venda se precisar.");
+        }
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "SELECT COUNT(*) FROM pagamentos WHERE venda_id=$id";
+            cmd.Parameters.AddWithValue("$id", v.Id);
+            if (Convert.ToInt64(cmd.ExecuteScalar()) > 0)
+                throw new InvalidOperationException("Esta venda já tem pagamentos registrados e não pode ser editada. Se precisar corrigir, cancele a venda (o histórico é preservado) e lance outra.");
+        }
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "SELECT COUNT(*) FROM clientes WHERE id=$id";
+            cmd.Parameters.AddWithValue("$id", v.ClienteId);
+            if (Convert.ToInt64(cmd.ExecuteScalar()) == 0) throw new ArgumentException("Cliente não encontrado.");
+        }
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = @"UPDATE vendas SET cliente_id=$cid, produto=$p, valor_total=$vt, entrada=$en, data_venda=$d,
+forma_pagamento=$fp, num_parcelas=$np, primeira_vencimento=$pv, observacao=$o WHERE id=$id";
+            cmd.Parameters.AddWithValue("$cid", v.ClienteId); cmd.Parameters.AddWithValue("$p", v.Produto.Trim());
+            cmd.Parameters.AddWithValue("$vt", (double)v.ValorTotal); cmd.Parameters.AddWithValue("$en", (double)v.Entrada);
+            cmd.Parameters.AddWithValue("$d", v.DataVenda.ToString("yyyy-MM-dd")); cmd.Parameters.AddWithValue("$fp", v.FormaPagamento);
+            cmd.Parameters.AddWithValue("$np", n); cmd.Parameters.AddWithValue("$pv", v.PrimeiraVencimento.ToString("yyyy-MM-dd"));
+            cmd.Parameters.AddWithValue("$o", (v.Observacao ?? "").Trim()); cmd.Parameters.AddWithValue("$id", v.Id);
+            cmd.ExecuteNonQuery();
+        }
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "UPDATE registro_avisos SET parcela_id=NULL WHERE parcela_id IN (SELECT id FROM parcelas WHERE venda_id=$id)";
+            cmd.Parameters.AddWithValue("$id", v.Id);
+            cmd.ExecuteNonQuery();
+        }
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "DELETE FROM parcelas WHERE venda_id=$id";
+            cmd.Parameters.AddWithValue("$id", v.Id);
+            cmd.ExecuteNonQuery();
+        }
+        InserirParcelas(c, tx, v.Id, financiado, n, v.PrimeiraVencimento);
+        tx.Commit();
+    }
+
+    public bool VendaTemPagamentos(int vendaId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM pagamentos WHERE venda_id=$id";
+        cmd.Parameters.AddWithValue("$id", vendaId);
+        return Convert.ToInt64(cmd.ExecuteScalar()) > 0;
+    }
+
+    /// <summary>Cancela a venda sem apagar o histórico: ela deixa de contar como saldo a receber.</summary>
+    public void CancelarVenda(int vendaId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE vendas SET status='Cancelada' WHERE id=$id AND status <> 'Cancelada'";
+        cmd.Parameters.AddWithValue("$id", vendaId);
+        if (cmd.ExecuteNonQuery() == 0)
+            throw new InvalidOperationException("Venda não encontrada ou já cancelada.");
     }
 
     public List<Venda> ListVendas()
@@ -305,7 +432,7 @@ VALUES($cid,$p,$vt,$en,$d,$fp,$np,$pv,$iv,$o); SELECT last_insert_rowid();";
         using var cmd = c.CreateCommand();
         cmd.CommandText = @"
 SELECT v.id,v.cliente_id,cl.nome,v.produto,v.valor_total,v.entrada,v.data_venda,v.forma_pagamento,
-       v.num_parcelas,v.primeira_vencimento,v.intervalo_dias,v.observacao,
+       v.num_parcelas,v.primeira_vencimento,v.intervalo_dias,v.observacao,v.status,
        COALESCE((SELECT SUM(p.valor_pago) FROM parcelas p WHERE p.venda_id=v.id),0) AS pago
 FROM vendas v JOIN clientes cl ON cl.id=v.cliente_id ORDER BY v.data_venda DESC, v.id DESC";
         using var r = cmd.ExecuteReader();
@@ -317,7 +444,7 @@ FROM vendas v JOIN clientes cl ON cl.id=v.cliente_id ORDER BY v.data_venda DESC,
                 ValorTotal = Convert.ToDecimal(r.GetDouble(4)), Entrada = Convert.ToDecimal(r.GetDouble(5)),
                 DataVenda = DateTime.Parse(r.GetString(6)), FormaPagamento = r.GetString(7), NumParcelas = r.GetInt32(8),
                 PrimeiraVencimento = DateTime.Parse(r.GetString(9)), IntervaloDias = r.GetInt32(10), Observacao = r.GetString(11),
-                ValorPago = Convert.ToDecimal(r.GetDouble(12))
+                Status = r.GetString(12), ValorPago = Convert.ToDecimal(r.GetDouble(13))
             });
         }
         return list;
@@ -327,13 +454,19 @@ FROM vendas v JOIN clientes cl ON cl.id=v.cliente_id ORDER BY v.data_venda DESC,
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
+        using (var checa = c.CreateCommand())
+        {
+            checa.Transaction = tx;
+            checa.CommandText = "SELECT COUNT(*) FROM pagamentos WHERE venda_id=$id";
+            checa.Parameters.AddWithValue("$id", id);
+            if (Convert.ToInt64(checa.ExecuteScalar()) > 0)
+                throw new InvalidOperationException("Esta venda tem pagamentos registrados. Use cancelar para preservar o histórico.");
+        }
         void Run(string sql)
         {
             using var cmd = c.CreateCommand(); cmd.Transaction = tx; cmd.CommandText = sql;
             cmd.Parameters.AddWithValue("$id", id); cmd.ExecuteNonQuery();
         }
-        Run("DELETE FROM pagamento_alocacoes WHERE pagamento_id IN (SELECT id FROM pagamentos WHERE venda_id=$id)");
-        Run("DELETE FROM pagamentos WHERE venda_id=$id");
         Run("DELETE FROM registro_avisos WHERE parcela_id IN (SELECT id FROM parcelas WHERE venda_id=$id)");
         Run("DELETE FROM parcelas WHERE venda_id=$id");
         Run("DELETE FROM vendas WHERE id=$id");
@@ -344,7 +477,8 @@ FROM vendas v JOIN clientes cl ON cl.id=v.cliente_id ORDER BY v.data_venda DESC,
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT COALESCE(SUM(valor-valor_pago),0) FROM parcelas WHERE venda_id=$id";
+        cmd.CommandText = @"SELECT COALESCE(SUM(p.valor-p.valor_pago),0) FROM parcelas p JOIN vendas v ON v.id=p.venda_id
+WHERE p.venda_id=$id AND v.status <> 'Cancelada'";
         cmd.Parameters.AddWithValue("$id", vendaId);
         var v = cmd.ExecuteScalar();
         return v == null || v == DBNull.Value ? 0m : Convert.ToDecimal(Convert.ToDouble(v));
@@ -359,11 +493,11 @@ FROM vendas v JOIN clientes cl ON cl.id=v.cliente_id ORDER BY v.data_venda DESC,
         cmd.CommandText = @"
 SELECT p.id,p.venda_id,p.numero,p.vencimento,p.valor,p.valor_pago,
        cl.id,cl.nome,cl.telefone,v.produto,
-       COALESCE((SELECT SUM(pp.valor-pp.valor_pago) FROM parcelas pp JOIN vendas vv ON vv.id=pp.venda_id WHERE vv.cliente_id=cl.id AND pp.valor_pago<pp.valor),0) AS saldo_cliente
+       COALESCE((SELECT SUM(pp.valor-pp.valor_pago) FROM parcelas pp JOIN vendas vv ON vv.id=pp.venda_id WHERE vv.cliente_id=cl.id AND vv.status <> 'Cancelada' AND pp.valor_pago<pp.valor),0) AS saldo_cliente
 FROM parcelas p
 JOIN vendas v ON v.id=p.venda_id
 JOIN clientes cl ON cl.id=v.cliente_id
-WHERE p.valor_pago < p.valor - 0.001
+WHERE p.valor_pago < p.valor - 0.001 AND v.status <> 'Cancelada'
 ORDER BY p.vencimento ASC, p.id ASC";
         using var r = cmd.ExecuteReader();
         while (r.Read())
@@ -396,8 +530,8 @@ ORDER BY p.vencimento ASC, p.id ASC";
         using var cmd = c.CreateCommand();
         cmd.CommandText = @"
 SELECT p.id,p.venda_id,p.numero,p.vencimento,p.valor,p.valor_pago,
-       cl.id,cl.nome,cl.telefone,v.produto,
-       COALESCE((SELECT SUM(pp.valor-pp.valor_pago) FROM parcelas pp JOIN vendas vv ON vv.id=pp.venda_id WHERE vv.cliente_id=cl.id AND pp.valor_pago<pp.valor),0) AS saldo_cliente
+       cl.id,cl.nome,cl.telefone,v.produto,v.status,
+       COALESCE((SELECT SUM(pp.valor-pp.valor_pago) FROM parcelas pp JOIN vendas vv ON vv.id=pp.venda_id WHERE vv.cliente_id=cl.id AND vv.status <> 'Cancelada' AND pp.valor_pago<pp.valor),0) AS saldo_cliente
 FROM parcelas p
 JOIN vendas v ON v.id=p.venda_id
 JOIN clientes cl ON cl.id=v.cliente_id
@@ -408,19 +542,21 @@ ORDER BY p.vencimento ASC, p.id ASC";
             var venc = DateTime.Parse(r.GetString(3));
             var valor = Convert.ToDecimal(r.GetDouble(4));
             var valorPago = Convert.ToDecimal(r.GetDouble(5));
+            var statusVenda = r.GetString(10);
             string status;
             if (valorPago >= valor - 0.001m) status = "Paga";
+            else if (string.Equals(statusVenda, "Cancelada", StringComparison.OrdinalIgnoreCase)) status = "Cancelada";
             else if (venc.Date < hoje) status = "Vencida";
             else if (venc.Date == hoje) status = "Vence hoje";
             else if (venc.Date <= hoje.AddDays(DiasAlerta)) status = "Próxima";
             else status = "Aberta";
-            if (valorPago > 0 && valorPago < valor - 0.001m) status += " (parcial)";
+            if (valorPago > 0 && valorPago < valor - 0.001m && status != "Cancelada") status += " (parcial)";
             list.Add(new ParcelaPendente
             {
                 ParcelaId = r.GetInt32(0), VendaId = r.GetInt32(1), Numero = r.GetInt32(2), Vencimento = venc,
                 Valor = valor, ValorPago = valorPago,
                 ClienteId = r.GetInt32(6), ClienteNome = r.GetString(7), Telefone = r.GetString(8), Produto = r.GetString(9),
-                SaldoCliente = Convert.ToDecimal(r.GetDouble(10)), Status = status
+                SaldoCliente = Convert.ToDecimal(r.GetDouble(11)), Status = status
             });
         }
         return list;
@@ -436,10 +572,13 @@ ORDER BY p.vencimento ASC, p.id ASC";
         int clienteId;
         using (var cmd = c.CreateCommand())
         {
-            cmd.Transaction = tx; cmd.CommandText = "SELECT cliente_id FROM vendas WHERE id=$id";
+            cmd.Transaction = tx; cmd.CommandText = "SELECT cliente_id, status FROM vendas WHERE id=$id";
             cmd.Parameters.AddWithValue("$id", vendaId);
-            var v = cmd.ExecuteScalar() ?? throw new InvalidOperationException("Venda não encontrada.");
-            clienteId = Convert.ToInt32(v);
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) throw new InvalidOperationException("Venda não encontrada.");
+            if (string.Equals(r.GetString(1), "Cancelada", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Não é possível registrar pagamento em uma venda cancelada.");
+            clienteId = r.GetInt32(0);
         }
         var saldo = SaldoVendaNoTx(c, tx, vendaId);
         if (valor > saldo + 0.001m)
@@ -494,7 +633,8 @@ ORDER BY p.vencimento ASC, p.id ASC";
     {
         using var cmd = c.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = "SELECT COALESCE(SUM(valor-valor_pago),0) FROM parcelas WHERE venda_id=$id";
+        cmd.CommandText = @"SELECT COALESCE(SUM(p.valor-p.valor_pago),0) FROM parcelas p JOIN vendas v ON v.id=p.venda_id
+WHERE p.venda_id=$id AND v.status <> 'Cancelada'";
         cmd.Parameters.AddWithValue("$id", vendaId);
         var v = cmd.ExecuteScalar();
         return v == null || v == DBNull.Value ? 0m : Convert.ToDecimal(Convert.ToDouble(v));
@@ -507,7 +647,8 @@ ORDER BY p.vencimento ASC, p.id ASC";
         using var cmd = c.CreateCommand();
         cmd.CommandText = @"
 SELECT pg.id,pg.venda_id,pg.cliente_id,cl.nome,pg.data_pagamento,pg.valor,pg.forma,pg.observacao,
-  CASE WHEN EXISTS (SELECT 1 FROM registro_avisos ra WHERE ra.cliente_id=pg.cliente_id AND ra.tipo='confirmacao_pagamento' AND date(ra.criado_em)>=pg.data_pagamento) THEN 'Confirmado' ELSE 'Aviso pendente' END AS status
+  CASE WHEN pg.confirmado_em IS NOT NULL THEN 'Confirmado' ELSE 'Aviso pendente' END AS status,
+  pg.confirmado_em
 FROM pagamentos pg JOIN clientes cl ON cl.id=pg.cliente_id
 WHERE pg.data_pagamento BETWEEN $de AND $at ORDER BY pg.data_pagamento DESC, pg.id DESC";
         cmd.Parameters.AddWithValue("$de", de.ToString("yyyy-MM-dd"));
@@ -519,14 +660,41 @@ WHERE pg.data_pagamento BETWEEN $de AND $at ORDER BY pg.data_pagamento DESC, pg.
             {
                 Id = r.GetInt32(0), VendaId = r.GetInt32(1), ClienteId = r.GetInt32(2), ClienteNome = r.GetString(3),
                 DataPagamento = DateTime.Parse(r.GetString(4)), Valor = Convert.ToDecimal(r.GetDouble(5)),
-                Forma = r.GetString(6), Observacao = r.GetString(7), Status = r.GetString(8)
+                Forma = r.GetString(6), Observacao = r.GetString(7), Status = r.GetString(8),
+                ConfirmadoEm = r.IsDBNull(9) ? null : DateTime.Parse(r.GetString(9))
             });
         }
         return list;
     }
 
-    public Pagamento GetPagamento(int id) =>
-        ListPagamentos(DateTime.MinValue, DateTime.MaxValue).FirstOrDefault(p => p.Id == id);
+    public Pagamento GetPagamento(int id)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = @"
+SELECT pg.id,pg.venda_id,pg.cliente_id,cl.nome,pg.data_pagamento,pg.valor,pg.forma,pg.observacao,
+  CASE WHEN pg.confirmado_em IS NOT NULL THEN 'Confirmado' ELSE 'Aviso pendente' END AS status,
+  pg.confirmado_em
+FROM pagamentos pg JOIN clientes cl ON cl.id=pg.cliente_id WHERE pg.id=$id";
+        cmd.Parameters.AddWithValue("$id", id);
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        return new Pagamento
+        {
+            Id = r.GetInt32(0), VendaId = r.GetInt32(1), ClienteId = r.GetInt32(2), ClienteNome = r.GetString(3),
+            DataPagamento = DateTime.Parse(r.GetString(4)), Valor = Convert.ToDecimal(r.GetDouble(5)),
+            Forma = r.GetString(6), Observacao = r.GetString(7), Status = r.GetString(8),
+            ConfirmadoEm = r.IsDBNull(9) ? null : DateTime.Parse(r.GetString(9))
+        };
+    }
+
+    /// <summary>Marca o pagamento como confirmado (aviso de confirmação aberto/enviado).</summary>
+    public void MarcarPagamentoConfirmado(int pagamentoId)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE pagamentos SET confirmado_em=COALESCE(confirmado_em, datetime('now','localtime')) WHERE id=$id",
+            cmd => cmd.Parameters.AddWithValue("$id", pagamentoId));
+    }
 
     // ---------- Dashboard / Templates / Avisos ----------
     public DashboardInfo GetDashboard()
@@ -602,17 +770,81 @@ WHERE date(ra.criado_em) BETWEEN $de AND $at ORDER BY ra.id DESC";
     }
 
     // ---------- Backup ----------
-    public string BackupNow(string pasta)
+    /// <summary>Gera uma cópia consistente do banco (backup nativo do SQLite, seguro mesmo com o app aberto).</summary>
+    public string BackupNow(string pasta, string prefixo = "credifacil-backup")
     {
+        if (string.IsNullOrWhiteSpace(pasta)) throw new ArgumentException("Escolha uma pasta de backup nas Configurações.");
         Directory.CreateDirectory(pasta);
-        var dest = Path.Combine(pasta, $"credifacil-backup-{DateTime.Now:yyyyMMdd-HHmmss}.db");
-        File.Copy(_path, dest, overwrite: true);
-        foreach (var old in new DirectoryInfo(pasta).GetFiles("credifacil-backup-*.db").OrderByDescending(f => f.LastWriteTime).Skip(30))
+        var carimbo = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        var dest = Path.Combine(pasta, $"{prefixo}-{carimbo}.db");
+        var sufixo = 1;
+        while (File.Exists(dest)) dest = Path.Combine(pasta, $"{prefixo}-{carimbo}-{++sufixo}.db");
+        using (var origem = Open())
+        using (var destino = new SqliteConnection($"Data Source={dest};Pooling=False"))
+        {
+            destino.Open();
+            origem.BackupDatabase(destino);
+        }
+        foreach (var old in new DirectoryInfo(pasta).GetFiles($"{prefixo}-*.db").OrderByDescending(f => f.LastWriteTime).Skip(30))
         {
             try { old.Delete(); } catch { /* mantém o backup atual */ }
         }
         SetConfig("ultimo_backup_dia", DateTime.Today.ToString("yyyy-MM-dd"));
         return dest;
+    }
+
+    /// <summary>
+    /// Restaura o banco a partir de um arquivo de backup, validando o arquivo antes.
+    /// Salva uma cópia de segurança do estado atual e retorna o caminho dessa cópia.
+    /// </summary>
+    public string RestoreBackup(string arquivoBackup)
+    {
+        if (string.IsNullOrWhiteSpace(arquivoBackup) || !File.Exists(arquivoBackup))
+            throw new ArgumentException("Arquivo de backup não encontrado.");
+
+        // 1) Valida o arquivo escolhido antes de tocar no banco atual.
+        using (var teste = new SqliteConnection($"Data Source={arquivoBackup};Mode=ReadOnly;Pooling=False"))
+        {
+            teste.Open();
+            using var cmd = teste.CreateCommand();
+            cmd.CommandText = "PRAGMA integrity_check";
+            var resultado = Convert.ToString(cmd.ExecuteScalar());
+            if (!string.Equals(resultado, "ok", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("O arquivo escolhido não é um backup válido (falhou na verificação de integridade).");
+            foreach (var tabela in new[] { "clientes", "vendas", "parcelas", "pagamentos", "config" })
+            {
+                cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$t";
+                cmd.Parameters.Clear();
+                cmd.Parameters.AddWithValue("$t", tabela);
+                if (Convert.ToInt64(cmd.ExecuteScalar()) == 0)
+                    throw new InvalidOperationException($"O arquivo escolhido não parece ser um backup do Controle de Vendas (falta a tabela {tabela}).");
+            }
+        }
+
+        // 2) Guarda uma cópia do estado atual antes de substituir.
+        var seguranca = "";
+        var pastaBackup = GetConfig("pasta_backup");
+        if (!string.IsNullOrWhiteSpace(pastaBackup))
+        {
+            try { seguranca = BackupNow(pastaBackup, "credifacil-antes-de-restaurar"); }
+            catch { seguranca = ""; }
+        }
+        if (string.IsNullOrEmpty(seguranca))
+        {
+            seguranca = $"{_path}.antes-de-restaurar-{DateTime.Now:yyyyMMdd-HHmmss}.db";
+            File.Copy(_path, seguranca, overwrite: true);
+        }
+
+        // 3) Consolida o WAL e substitui o banco principal.
+        try { using var c = Open(); Exec(c, "PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* segue com a cópia */ }
+        File.Copy(arquivoBackup, _path, overwrite: true);
+        foreach (var sufixo in new[] { "-wal", "-shm" })
+        {
+            var aux = _path + sufixo;
+            try { if (File.Exists(aux)) File.Delete(aux); } catch { /* será recriado pelo SQLite */ }
+        }
+        Initialize();
+        return seguranca;
     }
 
     public void BackupSeNecessario()
