@@ -52,6 +52,9 @@ public class MainForm : Form
     private readonly TextBox _txtObsVenda = new();
     private readonly DataGridView _gridVendas = NovoGrid();
     private List<Cliente> _clientesParaCombo = new();
+    private int _vendaEmEdicao;
+    private Button _btnSalvarVenda = new();
+    private readonly Label _lblDicaVencimento = new();
 
     // Pagamentos
     private readonly ComboBox _comboVendaPag = new();
@@ -90,7 +93,7 @@ public class MainForm : Form
     public MainForm(Database db)
     {
         _db = db;
-        Text = "Controle de Clientes";
+        Text = "Controle de Vendas";
         try
         {
             using var iconeStream = typeof(MainForm).Assembly.GetManifestResourceStream("CrediFacil.app.ico");
@@ -131,8 +134,8 @@ public class MainForm : Form
             }
         }
         catch { /* mantém só o texto no cabeçalho da sidebar */ }
-        cabecalhoSidebar.Controls.Add(new Label { Text = "CrediFácil", Left = 66, Top = 14, AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI", 17f, FontStyle.Bold) });
-        cabecalhoSidebar.Controls.Add(new Label { Text = "Controle de clientes", Left = 68, Top = 44, AutoSize = true, ForeColor = Color.FromArgb(167, 196, 181), Font = new Font("Segoe UI", 9f) });
+        cabecalhoSidebar.Controls.Add(new Label { Text = "Controle de\nVendas", Left = 64, Top = 8, AutoSize = true, ForeColor = Color.White, Font = new Font("Segoe UI", 14f, FontStyle.Bold) });
+        cabecalhoSidebar.Controls.Add(new Label { Text = "Fiado e crediário", Left = 66, Top = 55, AutoSize = true, ForeColor = Color.FromArgb(167, 196, 181), Font = new Font("Segoe UI", 8.5f) });
         var nav = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 360, Padding = new Padding(10, 12, 10, 10) };
         string[] itensNav = { "🏠 Dashboard", "👥 Clientes", "🧾 Vendas / Dívidas", "💰 Pagamentos", "💬 Avisos / WhatsApp", "📊 Relatórios", "⚙️ Configurações" };
         for (var i = 0; i < itensNav.Length; i++)
@@ -153,7 +156,7 @@ public class MainForm : Form
         }
         var rodapeSidebar = new Label
         {
-            Dock = DockStyle.Bottom, Height = 34, Text = "v1.0.7 • Uso local",
+            Dock = DockStyle.Bottom, Height = 34, Text = $"v{VersaoApp()} • Uso local",
             ForeColor = Color.FromArgb(127, 166, 147), Font = new Font("Segoe UI", 8.5f),
             Padding = new Padding(14, 0, 0, 8), TextAlign = ContentAlignment.BottomLeft
         };
@@ -179,6 +182,14 @@ public class MainForm : Form
     }
 
     // ---------- Helpers de UI ----------
+    private static string VersaoApp()
+    {
+        var versao = Application.ProductVersion ?? "";
+        var mais = versao.IndexOf('+');
+        if (mais >= 0) versao = versao[..mais];
+        return string.IsNullOrWhiteSpace(versao) ? "1.0.9" : versao.Trim();
+    }
+
     private static NumericUpDown Num(decimal max, decimal padrao = 0)
     {
         return new NumericUpDown { DecimalPlaces = 2, Minimum = 0, Maximum = max, Value = padrao, Width = 140 };
@@ -622,13 +633,15 @@ public class MainForm : Form
     {
         if (string.IsNullOrWhiteSpace(_txtCNome.Text)) throw new ArgumentException("Informe o nome do cliente.");
         if (string.IsNullOrWhiteSpace(_txtCTelefone.Text)) throw new ArgumentException("Informe o telefone/WhatsApp do cliente.");
+        if (!WhatsAppHelper.TelefoneValido(_txtCTelefone.Text))
+            throw new ArgumentException("Telefone/WhatsApp inválido. Informe DDD + número (10 ou 11 dígitos), ex.: (84) 99999-1234.");
         _clienteSel = _db.SaveCliente(new Cliente
         {
             Id = _clienteSel, Nome = _txtCNome.Text, Telefone = _txtCTelefone.Text,
             Endereco = _txtCEndereco.Text, Email = _txtCEmail.Text, Observacao = _txtCObs.Text
         });
         RefreshClientesCombo(); RefreshClientes(); RefreshDashboard(); RefreshExcelMirror();
-        MessageBox.Show("Cliente salvo.", "CrediFacil");
+        MessageBox.Show("Cliente salvo.", "Controle de Vendas");
     }
 
     private void ExcluirCliente()
@@ -643,7 +656,7 @@ public class MainForm : Form
     private Panel MontarVendas()
     {
         var page = new Panel { BackColor = Color.FromArgb(246, 247, 242) };
-        var top = Topo(320);
+        var top = Topo(354);
         AddRow(top, 0, "Cliente *:", _comboClienteVenda);
         AddRow(top, 1, "Produto ou serviço *:", _txtProduto);
         AddRow(top, 2, "Valor total (R$) *:", _numValorTotal);
@@ -652,14 +665,23 @@ public class MainForm : Form
         AddRow(top, 5, "Forma combinada:", _comboFormaVenda);
         AddRow(top, 6, "Nº de parcelas:", _numParcelas, 140);
         AddRow(top, 7, "1º vencimento:", _dtPrimeira);
-        var dicaBox = new Panel { Left = 185, Top = 282, Width = 560, Height = 30, BackColor = Color.FromArgb(255, 251, 235), BorderStyle = BorderStyle.FixedSingle };
-        dicaBox.Controls.Add(new Label { Text = "💡 1º vencimento em 15/12 — as próximas parcelas vencem todo dia 15.", Left = 8, Top = 6, AutoSize = true, Font = new Font("Segoe UI", 9f), ForeColor = Color.FromArgb(146, 64, 14) });
+        AddRow(top, 8, "Observação:", _txtObsVenda);
+        var dicaBox = new Panel { Left = 185, Top = 316, Width = 560, Height = 30, BackColor = Color.FromArgb(255, 251, 235), BorderStyle = BorderStyle.FixedSingle };
+        _lblDicaVencimento.Text = "💡 1º vencimento define o dia das próximas parcelas.";
+        _lblDicaVencimento.Left = 8; _lblDicaVencimento.Top = 6; _lblDicaVencimento.AutoSize = true;
+        _lblDicaVencimento.Font = new Font("Segoe UI", 9f); _lblDicaVencimento.ForeColor = Color.FromArgb(146, 64, 14);
+        dicaBox.Controls.Add(_lblDicaVencimento);
         top.Controls.Add(dicaBox);
+        _dtPrimeira.ValueChanged += (_, _) => AtualizarDicaVencimento();
+        AtualizarDicaVencimento();
         _pnlVazioVendas = PainelVazio("📭 Nenhuma venda cadastrada ainda.", "Nova venda", () => _txtProduto.Focus());
 
+        _btnSalvarVenda = Btn("Salvar venda", SalvarVenda);
         var botoes = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45, Padding = new Padding(8) };
-        botoes.Controls.Add(Btn("Salvar venda e gerar parcelas", SalvarVenda));
-        botoes.Controls.Add(Btn("Excluir venda selecionada", ExcluirVenda));
+        botoes.Controls.Add(Btn("Novo / Limpar", LimparVendaForm));
+        botoes.Controls.Add(_btnSalvarVenda);
+        botoes.Controls.Add(Btn("Editar venda", CarregarVendaParaEdicao));
+        botoes.Controls.Add(Btn("Excluir venda", ExcluirVenda));
         botoes.Controls.Add(Btn("Ir para Pagamentos", () =>
         {
             var v = _gridVendas.CurrentRow?.DataBoundItem as Venda;
@@ -675,15 +697,52 @@ public class MainForm : Form
         return page;
     }
 
+    private void AtualizarDicaVencimento()
+    {
+        var d = _dtPrimeira.Value.Date;
+        _lblDicaVencimento.Text = $"💡 1º vencimento em {d:dd/MM/yyyy} — as próximas parcelas vencem todo mês no dia {d.Day}.";
+    }
+
+    private void LimparVendaForm()
+    {
+        _vendaEmEdicao = 0;
+        _txtProduto.Clear();
+        _numValorTotal.Value = 0;
+        _numEntrada.Value = 0;
+        _dtVenda.Value = DateTime.Today;
+        if (_comboFormaVenda.Items.Count > 0) _comboFormaVenda.SelectedIndex = 0;
+        _numParcelas.Value = 1;
+        _dtPrimeira.Value = DateTime.Today;
+        _txtObsVenda.Clear();
+        _btnSalvarVenda.Text = "💾 Salvar venda";
+        AtualizarDicaVencimento();
+    }
+
     private void GridVendas_CellPainting(object sender, DataGridViewCellPaintingEventArgs e)
     {
         if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
-        if (_gridVendas.Columns[e.ColumnIndex].Name != "Progresso") return;
+        var coluna = _gridVendas.Columns[e.ColumnIndex].Name;
+        if (coluna != "Progresso" && coluna != "Status") return;
         var venda = _gridVendas.Rows[e.RowIndex].DataBoundItem as Venda;
         if (venda == null) return;
         var selecionada = _gridVendas.Rows[e.RowIndex].Selected;
         var fundo = selecionada ? Color.FromArgb(187, 247, 208) : (e.RowIndex % 2 == 0 ? Color.White : Color.FromArgb(240, 253, 244));
         using (var bg = new SolidBrush(fundo)) e.Graphics.FillRectangle(bg, e.CellBounds);
+        if (coluna == "Status")
+        {
+            var texto = venda.Cancelada ? "Cancelada" : "Ativa";
+            var (corFundo, corTexto) = venda.Cancelada
+                ? (Color.FromArgb(254, 226, 226), Color.FromArgb(153, 27, 27))
+                : (Color.FromArgb(220, 252, 231), Color.FromArgb(22, 101, 52));
+            var rectBadge = new Rectangle(e.CellBounds.X + 8, e.CellBounds.Y + 3, Math.Max(10, e.CellBounds.Width - 16), e.CellBounds.Height - 6);
+            using var pathBadge = RoundedRectPath(rectBadge, 8);
+            using var pincelBadge = new SolidBrush(corFundo);
+            e.Graphics.FillPath(pincelBadge, pathBadge);
+            TextRenderer.DrawText(e.Graphics, texto, new Font("Segoe UI", 8.5f, FontStyle.Bold), rectBadge, corTexto,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            e.Handled = true;
+            return;
+        }
         var rect = new Rectangle(e.CellBounds.X + 8, e.CellBounds.Y + 6, Math.Max(20, e.CellBounds.Width - 16), 11);
         using (var pathFundo = RoundedRectPath(rect, 5))
         {
@@ -695,7 +754,7 @@ public class MainForm : Form
         {
             var rectFill = new Rectangle(rect.X, rect.Y, largPreenchida, rect.Height);
             using var pathFill = RoundedRectPath(rectFill, 5);
-            using var pincelFill = new SolidBrush(Color.FromArgb(22, 163, 74));
+            using var pincelFill = new SolidBrush(venda.Cancelada ? Color.FromArgb(156, 163, 175) : Color.FromArgb(22, 163, 74));
             e.Graphics.FillPath(pincelFill, pathFill);
         }
         TextRenderer.DrawText(e.Graphics, $"{venda.Progresso}%", new Font("Segoe UI", 8f, FontStyle.Bold), e.CellBounds, Color.FromArgb(20, 83, 45), TextFormatFlags.HorizontalCenter | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis);
@@ -707,9 +766,9 @@ public class MainForm : Form
         _vendasParaCombo = _db.ListVendas();
         _pnlVazioVendas.Visible = _vendasParaCombo.Count == 0;
         _gridVendas.DataSource = _vendasParaCombo;
-        Esconder(_gridVendas, "Id", "ClienteId", "ValorPago", "FormaPagamento", "NumParcelas", "PrimeiraVencimento", "IntervaloDias", "Observacao", "ValorFinanciado", "DataVenda");
+        Esconder(_gridVendas, "Id", "ClienteId", "ValorPago", "FormaPagamento", "NumParcelas", "PrimeiraVencimento", "IntervaloDias", "Observacao", "ValorFinanciado", "DataVenda", "Cancelada");
         Renomear(_gridVendas, ("ClienteNome", "Cliente"), ("Produto", "Produto/serviço"), ("ValorTotal", "Total"),
-            ("Entrada", "Entrada"), ("Progresso", "Progresso"), ("Saldo", "Saldo"));
+            ("Entrada", "Entrada"), ("Progresso", "Progresso"), ("Saldo", "Saldo"), ("Status", "Situação"));
         foreach (var col in new[] { "ValorTotal", "Entrada", "Saldo" })
             if (_gridVendas.Columns.Contains(col)) _gridVendas.Columns[col].DefaultCellStyle.Format = "\"R$\" #,##0.00";
         if (_gridVendas.Columns.Contains("Progresso")) _gridVendas.Columns["Progresso"].DefaultCellStyle.Format = "0\"%\"";
@@ -717,7 +776,7 @@ public class MainForm : Form
         var sel = _comboVendaPag.SelectedValue;
         _comboVendaPag.DataSource = null;
         _comboVendaPag.Items.Clear();
-        foreach (var v in _vendasParaCombo.Where(x => x.Saldo > 0.001m))
+        foreach (var v in _vendasParaCombo.Where(x => x.Saldo > 0.001m && !x.Cancelada))
             _comboVendaPag.Items.Add(new ComboItem(v.Id, $"{v.Id} — {v.ClienteNome} — {v.Produto} (saldo {v.Saldo:C2})"));
         if (sel != null)
         {
@@ -735,25 +794,73 @@ public class MainForm : Form
     {
         if (_comboClienteVenda.SelectedValue == null) throw new ArgumentException("Cadastre/selecione um cliente primeiro.");
         if (string.IsNullOrWhiteSpace(_txtProduto.Text)) throw new ArgumentException("Informe o produto ou serviço vendido.");
-        var id = _db.SaveVenda(new Venda
+        var venda = new Venda
         {
+            Id = _vendaEmEdicao,
             ClienteId = Convert.ToInt32(_comboClienteVenda.SelectedValue),
             Produto = _txtProduto.Text,
             ValorTotal = _numValorTotal.Value, Entrada = _numEntrada.Value,
             DataVenda = _dtVenda.Value, FormaPagamento = _comboFormaVenda.Text,
             NumParcelas = (int)_numParcelas.Value, PrimeiraVencimento = _dtPrimeira.Value,
             Observacao = _txtObsVenda.Text
-        });
+        };
+        if (_vendaEmEdicao > 0)
+        {
+            var idEditada = _vendaEmEdicao;
+            _db.AtualizarVenda(venda);
+            LimparVendaForm();
+            RefreshVendas(); RefreshClientes(); RefreshDashboard(); RefreshAvisos(); RefreshPagamentosFiltro(); RefreshRelatorios(); RefreshExcelMirror();
+            MessageBox.Show($"Venda {idEditada} atualizada e parcelas recalculadas.", "Controle de Vendas");
+            return;
+        }
+        var id = _db.SaveVenda(venda);
+        LimparVendaForm();
         RefreshVendas(); RefreshClientes(); RefreshDashboard(); RefreshAvisos(); RefreshExcelMirror();
-        MessageBox.Show($"Venda {id} salva e parcelas geradas.", "CrediFacil");
+        MessageBox.Show($"Venda {id} salva e parcelas geradas.", "Controle de Vendas");
+    }
+
+    private void CarregarVendaParaEdicao()
+    {
+        var v = _gridVendas.CurrentRow?.DataBoundItem as Venda ?? throw new ArgumentException("Selecione uma venda na lista.");
+        if (v.Cancelada) throw new ArgumentException("Venda cancelada não pode ser editada. Lance uma nova venda se precisar.");
+        if (_db.VendaTemPagamentos(v.Id))
+            throw new ArgumentException("Esta venda já tem pagamentos registrados e não pode ser editada.\n\nPara corrigir, use “Excluir venda” (ela será cancelada, preservando o histórico de pagamentos) e lance outra.");
+        _vendaEmEdicao = v.Id;
+        _comboClienteVenda.SelectedValue = v.ClienteId;
+        _txtProduto.Text = v.Produto;
+        _numValorTotal.Value = Math.Clamp(v.ValorTotal, _numValorTotal.Minimum, _numValorTotal.Maximum);
+        _numEntrada.Value = Math.Clamp(v.Entrada, _numEntrada.Minimum, _numEntrada.Maximum);
+        _dtVenda.Value = v.DataVenda;
+        if (!_comboFormaVenda.Items.Contains(v.FormaPagamento)) _comboFormaVenda.Items.Add(v.FormaPagamento);
+        _comboFormaVenda.SelectedItem = v.FormaPagamento;
+        _numParcelas.Value = Math.Clamp(v.NumParcelas, _numParcelas.Minimum, _numParcelas.Maximum);
+        _dtPrimeira.Value = v.PrimeiraVencimento;
+        _txtObsVenda.Text = v.Observacao;
+        _btnSalvarVenda.Text = $"💾 Salvar alterações (venda {v.Id})";
+        AtualizarDicaVencimento();
+        _txtProduto.Focus();
     }
 
     private void ExcluirVenda()
     {
         var v = _gridVendas.CurrentRow?.DataBoundItem as Venda ?? throw new ArgumentException("Selecione uma venda na lista.");
-        if (MessageBox.Show($"Excluir a venda {v.Id} ({v.Produto}) e seus pagamentos/parcelas?", "Confirmar", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-        _db.DeleteVenda(v.Id);
-        RefreshVendas(); RefreshClientes(); RefreshDashboard(); RefreshAvisos(); RefreshPagamentosFiltro(); RefreshExcelMirror();
+        if (v.Cancelada) throw new ArgumentException("Esta venda já está cancelada.");
+        if (_db.VendaTemPagamentos(v.Id))
+        {
+            var resposta = MessageBox.Show(
+                $"A venda {v.Id} ({v.Produto}) já tem pagamentos registrados.\n\nPara não perder esse histórico, ela não será apagada: será marcada como CANCELADA, deixa de contar como saldo a receber e os pagamentos continuam no histórico.\n\nCancelar a venda {v.Id}?",
+                "Cancelar venda", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (resposta != DialogResult.Yes) return;
+            _db.CancelarVenda(v.Id);
+        }
+        else
+        {
+            if (MessageBox.Show($"Excluir a venda {v.Id} ({v.Produto}) e suas parcelas? Ela ainda não tem pagamentos registrados.",
+                    "Confirmar exclusão", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            _db.DeleteVenda(v.Id);
+        }
+        if (_vendaEmEdicao == v.Id) LimparVendaForm();
+        RefreshVendas(); RefreshClientes(); RefreshDashboard(); RefreshAvisos(); RefreshPagamentosFiltro(); RefreshRelatorios(); RefreshExcelMirror();
     }
 
     // ---------- Pagamentos ----------
@@ -839,33 +946,58 @@ public class MainForm : Form
     private void RefreshPagamentosFiltro()
     {
         _gridPagamentos.DataSource = _db.ListPagamentos(_dtPagDe.Value.Date, _dtPagAte.Value.Date);
-        Esconder(_gridPagamentos, "Id", "ClienteId");
+        Esconder(_gridPagamentos, "Id", "ClienteId", "ConfirmadoEm");
         Renomear(_gridPagamentos, ("DataPagamento", "Data"), ("ClienteNome", "Cliente"), ("VendaId", "Venda"),
             ("Valor", "Valor"), ("Forma", "Forma"), ("Status", "Confirmação"), ("Observacao", "Observação"));
+    }
+
+    private void SelecionarPagamentoNaGrid(int pagamentoId)
+    {
+        foreach (DataGridViewRow row in _gridPagamentos.Rows)
+        {
+            if (row.DataBoundItem is not Pagamento p || p.Id != pagamentoId) continue;
+            foreach (DataGridViewCell celula in row.Cells)
+            {
+                if (!celula.Visible) continue;
+                _gridPagamentos.CurrentCell = celula;
+                break;
+            }
+            row.Selected = true;
+            return;
+        }
     }
 
     private void RegistrarPagamento()
     {
         if (_comboVendaPag.SelectedItem is not ComboItem item) throw new ArgumentException("Selecione uma venda com saldo.");
-        _ultimoPagamentoId = _db.RegistrarPagamento(item.Id, _dtPagData.Value.Date, _numPagValor.Value, FormaPagamentoSelecionada(), _txtPagObs.Text);
+        var dataPag = _dtPagData.Value.Date;
+        _ultimoPagamentoId = _db.RegistrarPagamento(item.Id, dataPag, _numPagValor.Value, FormaPagamentoSelecionada(), _txtPagObs.Text);
+        // Garante que o pagamento recém-registrado apareça no histórico filtrado e fique selecionado.
+        if (dataPag < _dtPagDe.Value.Date) _dtPagDe.Value = dataPag;
+        if (dataPag > _dtPagAte.Value.Date) _dtPagAte.Value = dataPag;
         RefreshVendas(); RefreshClientes(); RefreshDashboard(); RefreshAvisos(); RefreshPagamentosFiltro(); RefreshRelatorios(); RefreshExcelMirror();
+        SelecionarPagamentoNaGrid(_ultimoPagamentoId);
         var venda = _vendasParaCombo.FirstOrDefault(v => v.Id == item.Id);
-        MessageBox.Show($"Pagamento registrado. Saldo atual da venda: {_db.SaldoVenda(item.Id):C2}" + (venda != null ? $"\nCliente: {venda.ClienteNome}" : ""),
-            "CrediFacil");
+        MessageBox.Show($"Pagamento registrado. Saldo atual da venda: {_db.SaldoVenda(item.Id).ToString("C2", new System.Globalization.CultureInfo("pt-BR"))}" + (venda != null ? $"\nCliente: {venda.ClienteNome}" : ""),
+            "Controle de Vendas");
     }
 
     private void EnviarConfirmacaoPagamento()
     {
-        if (_ultimoPagamentoId <= 0) throw new ArgumentException("Registre um pagamento primeiro nesta sessão.");
-        var pag = _db.GetPagamento(_ultimoPagamentoId) ?? throw new ArgumentException("Pagamento não encontrado.");
+        var pag = _gridPagamentos.CurrentRow?.DataBoundItem as Pagamento;
+        if (pag == null && _ultimoPagamentoId > 0) pag = _db.GetPagamento(_ultimoPagamentoId);
+        if (pag == null) throw new ArgumentException("Selecione um pagamento no histórico ou registre um pagamento primeiro.");
         var cliente = _db.GetCliente(pag.ClienteId) ?? throw new ArgumentException("Cliente não encontrado.");
-        var venda = _db.ListVendas().First(v => v.Id == pag.VendaId);
+        var venda = _db.ListVendas().FirstOrDefault(v => v.Id == pag.VendaId) ?? throw new ArgumentException("Venda não encontrada.");
         var templates = _db.GetTemplates();
         var texto = templates.GetValueOrDefault("confirmacao_pagamento",
             "Olá {nome}! Recebi seu pagamento de R$ {valorPagamento}. Saldo atual: R$ {saldo}. Obrigado!");
         var msg = WhatsAppHelper.MontarConfirmacao(texto, cliente, venda, pag);
+        var url = WhatsAppHelper.Url(cliente, msg);
         _db.LogAviso(cliente.Id, null, "confirmacao_pagamento", msg);
-        WhatsAppHelper.Abrir(WhatsAppHelper.Url(cliente, msg));
+        _db.MarcarPagamentoConfirmado(pag.Id);
+        WhatsAppHelper.Abrir(url);
+        RefreshPagamentosFiltro();
         RefreshRelatorios();
     }
 
@@ -953,8 +1085,9 @@ public class MainForm : Form
         var tipo = WhatsAppHelper.TipoTemplatePara(p);
         var texto = _db.GetTemplates().GetValueOrDefault(tipo, "Olá {nome}! Parcela {numero} de R$ {valorParcela} com vencimento em {vencimento}. Saldo: R$ {saldo}.");
         var msg = WhatsAppHelper.MontarMensagem(texto, p);
+        var url = WhatsAppHelper.Url(p, msg);
         _db.LogAviso(p.ClienteId, p.ParcelaId, tipo, msg);
-        WhatsAppHelper.Abrir(WhatsAppHelper.Url(p, msg));
+        WhatsAppHelper.Abrir(url);
     }
 
     private void EnviarAvisosSelecionados()
@@ -1117,7 +1250,7 @@ public class MainForm : Form
         Esconder(_gridRelSaldos, "Id", "Endereco", "Email", "Observacao", "Status");
         var pagamentosPeriodo = _db.ListPagamentos(_dtRelDe.Value.Date, _dtRelAte.Value.Date);
         _gridRelPag.DataSource = pagamentosPeriodo;
-        Esconder(_gridRelPag, "Id", "ClienteId", "VendaId", "Observacao");
+        Esconder(_gridRelPag, "Id", "ClienteId", "VendaId", "Observacao", "ConfirmadoEm");
         Renomear(_gridRelPag, ("Status", "Confirmação"), ("DataPagamento", "Data"), ("ClienteNome", "Cliente"), ("Valor", "Valor"), ("Forma", "Forma"));
         var avisosPeriodo = _db.ListAvisos(_dtRelDe.Value.Date, _dtRelAte.Value.Date);
         _gridRelAvisos.DataSource = avisosPeriodo;
@@ -1168,7 +1301,8 @@ public class MainForm : Form
         AddRow(camposSync, 1, "Pasta de backup:", _txtBackupPath, 240);
         camposSync.Controls.Add(new Label { Text = "💡 Aponte a planilha para uma pasta sincronizada pelo OneDrive.", Left = 185, Top = 80, Width = 290, Height = 34, ForeColor = Color.FromArgb(146, 64, 14), Font = new Font("Segoe UI", 8.5f) });
         var botoesSync = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(2, 8, 2, 8), BackColor = Color.White };
-        botoesSync.Controls.Add(Btn("Regenerar planilha Excel agora", () => { RefreshExcelMirror(); MessageBox.Show("Planilha regenerada.", "Excel"); }));
+        botoesSync.Controls.Add(Btn("Regenerar Excel agora", () => { RefreshExcelMirror(); MessageBox.Show("Planilha regenerada.", "Excel"); }));
+        botoesSync.Controls.Add(Btn("Restaurar backup", RestaurarBackup));
         cardSync.Controls.Add(camposSync);
         cardSync.Controls.Add(botoesSync);
         cardSync.Controls.Add(new Label { Text = "☁️ Sincronização e backup", Dock = DockStyle.Top, Height = 28, Font = new Font("Segoe UI", 12f, FontStyle.Bold), ForeColor = Color.FromArgb(11, 43, 33) });
@@ -1260,6 +1394,27 @@ public class MainForm : Form
         _db.SetConfig("valor_alerta_saldo", _numValorAlerta.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         _db.SaveTemplate(_comboTemplate.Text, _txtTemplate.Text.Trim());
         RefreshDashboard(); RefreshAvisos(); RefreshExcelMirror();
-        MessageBox.Show("Configurações salvas.", "CrediFacil");
+        MessageBox.Show("Configurações salvas.", "Controle de Vendas");
+    }
+
+    private void RestaurarBackup()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Escolher backup para restaurar",
+            Filter = "Backups do Controle de Vendas (*.db)|*.db|Todos os arquivos (*.*)|*.*"
+        };
+        var pasta = _db.GetConfig("pasta_backup");
+        if (Directory.Exists(pasta)) dlg.InitialDirectory = pasta;
+        if (dlg.ShowDialog() != DialogResult.OK) return;
+        var resposta = MessageBox.Show(
+            "Restaurar este backup?\n\nOs dados atuais serão substituídos pelos dados do arquivo escolhido. Antes disso, o app salva automaticamente uma cópia de segurança do estado atual.\n\n" + dlg.FileName,
+            "Restaurar backup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (resposta != DialogResult.Yes) return;
+        var seguranca = _db.RestoreBackup(dlg.FileName);
+        CarregarConfigNosCampos();
+        RefreshAll();
+        RefreshExcelMirror();
+        MessageBox.Show($"Backup restaurado com sucesso.\n\nCópia de segurança do estado anterior salva em:\n{seguranca}", "Restaurar backup");
     }
 }
